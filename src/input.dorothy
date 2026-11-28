@@ -1,0 +1,25 @@
+// 1 フレーム分のキーボード入力。TerminalApp がイベントから詰め、Component が読む。
+// 毎フレームの先頭で clear() される。操作はキーボードのみ（マウスは使わない）。
+
+class InputState {
+    var typed: string;      // このフレームに入力された文字（ASCII のみ）
+    var enter: int;         // Enter が押された回数
+    var backspace: int;     // Backspace が押された回数
+
+    constructor() {
+        this.typed = "";
+        this.enter = 0;
+        this.backspace = 0;
+    }
+
+    func clear() {
+        this.typed = "";
+        this.enter = 0;
+        this.backspace = 0;
+    }
+
+    func addText(t: string) {
+        let prev: string = this.typed;
+        this.typed = prev + t;
+    }
+}

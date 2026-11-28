@@ -1,0 +1,60 @@
+// ステージ 1: 黒鉄電子（Kurogane Denshi）の Project ORPHEUS を盗み出す
+//
+//   192.168.11.3  自分の PC-98（memo.txt で目的を知る）
+//     └─ 192.168.11.8  NIGHT OWL BBS（Lv1）board.txt: FM-TOWNS のパスワードの噂、ゲートウェイの IP
+//          ├─ 192.168.11.21  FM-TOWNS（Lv1, 行き止まり）diary.txt: 会社の創業年 1987
+//          └─ 172.16.0.1     KUROGANE-GW（Lv2）routes.txt: 社内の IP と、隠れたメインフレーム
+//               ├─ 10.0.0.5  MX-SERVER（Lv2）inbox.txt: root パスワードの規則 <codename>-<創業年>
+//               └─ 10.0.0.7  DEV-WS（Lv1）todo.txt: コードネーム ORPHEUS
+//                    └─ 10.0.0.99  MAINFRAME（Lv3, scan に出ない）orpheus.dat を cat すればクリア
+//
+// メインフレームは crack が効かないので、3 台に散らばった手がかりから orpheus-1987 を組み立てる。
+import "machine.dorothy";
+
+func make_network() -> Network {
+    var home: Machine = Machine("192.168.11.3", "NEC_PC-1998", "tomoya", "", 1);
+    home.addFile("memo.txt", "From: an old friend\nKurogane Denshi hides 'Project ORPHEUS' on its\nmainframe. Their network is reachable through the\nBBS host on our LAN. Start with: scan\nEvery move raises TRACE. On hosts you own,\n'rm logs' erases your traces (-15%, once each).");
+    let net: Network = Network(home);
+
+    var bbs: Machine = Machine("192.168.11.8", "PC-9821", "guest", "nightowl", 1);
+    bbs.addPort(23, "telnet");
+    bbs.addFile("board.txt", "[NIGHT OWL BBS]\n#102 hiro: my FM-TOWNS is on this LAN now\n#103 anon: hiro, your password is just your\n     machine name in lower case. change it!!\n#104 sysop: the Kurogane gateway is 172.16.0.1.\n     don't poke it. they log everything.");
+    net.add(bbs);
+
+    var towns: Machine = Machine("192.168.11.21", "FM-TOWNS", "hiro", "fm-towns", 1);
+    towns.addPort(21, "ftp");
+    towns.addFile("diary.txt", "Mar 3: quit Kurogane Denshi today. Founded in\n1987 and nothing has changed since. Same old\nfounding-year poster in every meeting room.\nMar 9: Kenji still works on that secret thing\nat the dev lab. Good luck, Kenji.");
+    net.add(towns);
+
+    var gw: Machine = Machine("172.16.0.1", "KUROGANE-GW", "sysop", "gate2000", 2);
+    gw.addPort(22, "ssh");
+    gw.addFile("routes.txt", "internal routes\n  10.0.0.5    mail server\n  10.0.0.7    dev workstation (kenji)\n  10.0.0.99   mainframe. does not answer scans.\n              reachable from the dev workstation.");
+    net.add(gw);
+
+    var mail: Machine = Machine("10.0.0.5", "MX-SERVER", "postmaster", "mx2000", 2);
+    mail.addPort(22, "ssh");
+    mail.addPort(25, "smtp");
+    mail.addFile("inbox.txt", "From: admin@kurogane\nTo: all-staff\nSubject: mainframe root password policy\nRoot passwords are now <codename>-<the year\nwe were founded>, all lower case.\nExample: apollo-1999");
+    net.add(mail);
+
+    var dev: Machine = Machine("10.0.0.7", "DEV-WS", "kenji", "kenji77", 1);
+    dev.addPort(22, "ssh");
+    dev.addFile("todo.txt", "TODO\n- finish the ORPHEUS loader before review\n- ask admin why the mainframe rejects my pw\n- ORPHEUS is a codename. never write it down\n  (oops)");
+    net.add(dev);
+
+    var mainframe: Machine = Machine("10.0.0.99", "MAINFRAME", "root", "orpheus-1987", 3);
+    mainframe.addPort(22, "ssh");
+    mainframe.hidden = 1;
+    mainframe.isTarget = 1;
+    mainframe.targetFile = "orpheus.dat";
+    mainframe.addFile("orpheus.dat", "PROJECT ORPHEUS  -  CLASSIFIED\n  a mind uploaded into a terminal never sleeps.\n  ...downloading 640KB ... done.");
+    net.add(mainframe);
+
+    link_machines(home, bbs);
+    link_machines(bbs, towns);
+    link_machines(bbs, gw);
+    link_machines(gw, mail);
+    link_machines(gw, dev);
+    link_machines(dev, mainframe);
+    return net;
+}

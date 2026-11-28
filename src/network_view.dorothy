@@ -1,0 +1,104 @@
+// 発見済みのマシンをアイコンで並べる（表示のみ。操作はキーボードのコマンドで行う）
+//   現在地 = 明るい黄色、乗っ取り済み = 暗い黄色、未乗っ取り = 背景より暗い紺
+//   アイコンの下に IP を出す。4 台までは大きく 1 列、5 台以上は小さくして 1 列 5 台で折り返す
+import "font.dorothy";
+import "game.dorothy";
+
+class NetworkViewComponent: Component {
+    var game: Game;
+    var font: BitmapFont;
+    var screenW: int;
+    var y: int;
+    var bgR: int;
+    var bgG: int;
+    var bgB: int;
+
+    constructor(game: Game, font: BitmapFont, screenW: int, y: int, bgR: int, bgG: int, bgB: int) {
+        this.game = game;
+        this.font = font;
+        this.screenW = screenW;
+        this.y = y;
+        this.bgR = bgR;
+        this.bgG = bgG;
+        this.bgB = bgB;
+    }
+
+    override func getName() -> string {
+        return "NetworkView";
+    }
+
+    override func init() {}
+    override func update() {}
+
+    // (x, y) を左上に、モニタと本体のアイコンを描く。u = 2 で大（94x58）、1 で小（47x29）
+    // r, g, b が本体色、細部は背景色で抜く
+    func drawIcon(ren: pointer, x: int, y: int, u: int, r: int, g: int, b: int) {
+        let br: int = this.bgR;
+        let bg: int = this.bgG;
+        let bb: int = this.bgB;
+        // モニタ
+        glinda_draw_rect(ren, x, y, 31 * u, 23 * u, r, g, b, 255);
+        glinda_draw_rect(ren, x + 3 * u, y + 3 * u, 25 * u, 16 * u, br, bg, bb, 255);
+        glinda_draw_rect(ren, x + 12 * u, y + 23 * u, 6 * u, 3 * u, r, g, b, 255);
+        glinda_draw_rect(ren, x + 7 * u, y + 26 * u, 17 * u, 3 * u, r, g, b, 255);
+        // 本体（タワー）
+        glinda_draw_rect(ren, x + 34 * u, y, 13 * u, 29 * u, r, g, b, 255);
+        glinda_draw_rect(ren, x + 36 * u, y + 4 * u, 9 * u, 2 * u, br, bg, bb, 255);
+        glinda_draw_rect(ren, x + 36 * u, y + 8 * u, 9 * u, 2 * u, br, bg, bb, 255);
+        glinda_draw_rect(ren, x + 39 * u, y + 22 * u, 2 * u, 2 * u, br, bg, bb, 255);
+    }
+
+    override func render(ren: pointer) {
+        let net: Network = this.game.network;
+        let n: int = net.discoveredCount();
+        if (n == 0) { return 0; }
+
+        var u: int = 2;
+        var slotW: int = 150;
+        var rowH: int = 0;
+        var perRow: int = n;
+        if (n > 4) {
+            u = 1;
+            slotW = 100;
+            rowH = 62;
+            perRow = 5;
+        }
+        let iconW: int = 47 * u;
+        let iconH: int = 29 * u;
+        let cur: Machine = net.current;
+
+        var slot: int = 0;
+        var i: int = 0;
+        while (i < net.machines.length) {
+            let m: Machine = net.machines[i];
+            if (m.discovered == 1) {
+                let row: int = slot / perRow;
+                let col: int = slot % perRow;
+                var inRow: int = n - row * perRow;
+                if (inRow > perRow) { inRow = perRow; }
+                let left: int = (this.screenW - inRow * slotW) / 2;
+                let x: int = left + col * slotW + (slotW - iconW) / 2;
+                let y: int = this.y + row * rowH;
+
+                if (m.ip == cur.ip) {
+                    this.drawIcon(ren, x, y, u, 230, 200, 50);
+                } else if (m.owned == 1) {
+                    this.drawIcon(ren, x, y, u, 150, 130, 40);
+                } else {
+                    this.drawIcon(ren, x, y, u, 8, 12, 55);
+                }
+                // IP をアイコンの中央下に
+                let tw: int = this.font.textWidth(m.ip);
+                let tx: int = x + (iconW - tw) / 2;
+                let ty: int = y + iconH + 6;
+                if (m.ip == cur.ip) {
+                    this.font.drawText(ren, m.ip, tx, ty, 230, 200, 50);
+                } else {
+                    this.font.drawText(ren, m.ip, tx, ty, 110, 140, 200);
+                }
+                slot = slot + 1;
+            }
+            i = i + 1;
+        }
+    }
+}

@@ -1,0 +1,128 @@
+// 画面下の追跡ゲージと、クリア / ゲームオーバーの表示
+import "font.dorothy";
+import "game.dorothy";
+
+class TraceGaugeComponent: Component {
+    var game: Game;
+    var font: BitmapFont;
+    var x: int;
+    var y: int;
+    var width: int;
+    var frame: int;
+
+    constructor(game: Game, font: BitmapFont, x: int, y: int, width: int) {
+        this.game = game;
+        this.font = font;
+        this.x = x;
+        this.y = y;
+        this.width = width;
+        this.frame = 0;
+    }
+
+    override func getName() -> string {
+        return "TraceGauge";
+    }
+
+    override func init() {}
+
+    override func update() {
+        this.frame = this.frame + 1;
+    }
+
+    override func render(ren: pointer) {
+        let pct: int = this.game.tracePercent();
+
+        // 色: 50% まで緑、80% まで黄、それ以上は赤（赤は点滅）
+        var r: int = 130;
+        var g: int = 210;
+        var b: int = 130;
+        if (pct >= 50) {
+            r = 230;
+            g = 200;
+            b = 50;
+        }
+        if (pct >= 80) {
+            r = 240;
+            g = 70;
+            b = 60;
+            if ((this.frame / 15) % 2 == 1) {
+                r = 160;
+                g = 40;
+                b = 40;
+            }
+        }
+
+        let label: string = "TRACE";
+        this.font.drawText(ren, label, this.x, this.y, r, g, b);
+        let bx: int = this.x + this.font.textWidth(label) + this.font.advance() * 2;
+        let bw: int = this.width;
+        let bh: int = 9;
+        let by: int = this.y - 1;
+        // 枠
+        glinda_draw_rect(ren, bx, by, bw, 1, r, g, b, 255);
+        glinda_draw_rect(ren, bx, by + bh - 1, bw, 1, r, g, b, 255);
+        glinda_draw_rect(ren, bx, by, 1, bh, r, g, b, 255);
+        glinda_draw_rect(ren, bx + bw - 1, by, 1, bh, r, g, b, 255);
+        // 中身
+        let fill: int = this.game.traceScaled(bw - 4);
+        if (fill > 0) {
+            glinda_draw_rect(ren, bx + 2, by + 2, fill, bh - 4, r, g, b, 255);
+        }
+        // 数字
+        let nx: int = bx + bw + this.font.advance();
+        let nw: int = this.font.drawNumber(ren, pct, nx, this.y, r, g, b);
+        this.font.drawChar(ren, 37, nx + nw, this.y, r, g, b);
+    }
+}
+
+// クリア / ゲームオーバーで画面中央に大きく出す
+class EndScreenComponent: Component {
+    var game: Game;
+    var big: BitmapFont;
+    var small: BitmapFont;
+    var screenW: int;
+    var screenH: int;
+    var frame: int;
+
+    constructor(game: Game, big: BitmapFont, small: BitmapFont, screenW: int, screenH: int) {
+        this.game = game;
+        this.big = big;
+        this.small = small;
+        this.screenW = screenW;
+        this.screenH = screenH;
+        this.frame = 0;
+    }
+
+    override func getName() -> string {
+        return "EndScreen";
+    }
+
+    override func init() {}
+
+    override func update() {
+        this.frame = this.frame + 1;
+    }
+
+    func drawCentered(ren: pointer, f: BitmapFont, text: string, y: int, r: int, g: int, b: int) {
+        let w: int = f.textWidth(text);
+        f.drawText(ren, text, (this.screenW - w) / 2, y, r, g, b);
+    }
+
+    override func render(ren: pointer) {
+        let st: int = this.game.state;
+        if (st == state_playing()) { return 0; }
+
+        let cy: int = this.screenH / 2;
+        // 中央の帯
+        glinda_draw_rect(ren, 0, cy - 44, this.screenW, 88, 0, 0, 20, 200);
+
+        if (st == state_over()) {
+            this.drawCentered(ren, this.big, "CONNECTION LOST", cy - 26, 240, 70, 60);
+        } else {
+            this.drawCentered(ren, this.big, "ACCESS GRANTED", cy - 26, 230, 200, 50);
+        }
+        if ((this.frame / 30) % 2 == 0) {
+            this.drawCentered(ren, this.small, "press Enter to reboot", cy + 16, 130, 210, 130);
+        }
+    }
+}

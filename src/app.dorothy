@@ -1,0 +1,225 @@
+// GlindaApp を継承し、メインループを差し替える
+//  - キー入力: 文字入力（SDL_TEXTINPUT）と Enter / Backspace を InputState に詰めてゲーム側へ渡す
+//  - ブラウン管風の後処理（crt.dorothy）。環境変数 GH_NOCRT があれば無効
+//  - 開発用:
+//      GH_SCREENSHOT=<フレーム>  そのフレームの画面を build/screenshot.bmp に保存して終了
+//      GH_TYPE=<文字列>          キーボードの代わりに 1 文字ずつ入力する（';' は Enter、'#' は Backspace）
+import "stdlib.h";
+import "string.h";
+import "SDL2/SDL.h";
+import "crt.dorothy";
+import "input.dorothy";
+import "strings.dorothy";
+
+// SDL のイベント種別とキーコード
+func sdl_quit() -> int { return 256; }
+func sdl_keydown() -> int { return 768; }
+func sdl_textinput() -> int { return 771; }
+func key_escape() -> int { return 27; }
+func key_return() -> int { return 13; }
+func key_kp_enter() -> int { return 1073741912; }
+func key_backspace() -> int { return 8; }
+
+class TerminalApp: GlindaApp {
+    var frameCount: int;
+    var shotFrame: int;
+    var crt: CrtRenderer?;
+    var input: InputState;
+
+    // GH_TYPE による自動入力
+    var script: string;
+    var scriptPos: int;
+    var scriptStart: int;
+    var scriptInterval: int;
+
+    constructor(w: int, h: int) {
+        super(w, h);
+        this.frameCount = 0;
+        this.shotFrame = 0;
+        this.crt = null;
+        this.input = InputState();
+        this.script = "";
+        this.scriptPos = 0;
+        this.scriptStart = 150;
+        this.scriptInterval = 4;
+    }
+
+    // initSDL の後に呼ぶ
+    func enableCrt() {
+        let off: string = "GH_NOCRT";
+        let v: pointer = getenv(off);
+        if (v != pointer.null) {
+            return 0;
+        }
+        let c: CrtRenderer = CrtRenderer(this.screenWidth, this.screenHeight);
+        let err: int = c.init(this.renderer);
+        if (err == 0) {
+            this.crt = c;
+        }
+    }
+
+    // 開発用の環境変数を読む
+    func readDevEnv(defaultShotFrame: int) {
+        let shotName: string = "GH_SCREENSHOT";
+        let shot: pointer = getenv(shotName);
+        if (shot != pointer.null) {
+            var f: int = atoi(shot);
+            if (f < 2) { f = defaultShotFrame; }
+            this.shotFrame = f;
+        }
+        let typeName: string = "GH_TYPE";
+        let typed: pointer = getenv(typeName);
+        if (typed != pointer.null) {
+            this.script = cstr_to_str(typed);
+        }
+    }
+
+    // GH_TYPE の文字を scriptInterval フレームに 1 文字ずつ流す
+    func feedScript() {
+        let n: int = strlen(this.script);
+        if (this.scriptPos >= n) { return 0; }
+        if (this.frameCount < this.scriptStart) { return 0; }
+        if ((this.frameCount - this.scriptStart) % this.scriptInterval != 0) { return 0; }
+        // 本物のキー入力と同じ経路を通すため、SDL のイベントとして積む
+        var ev: int[24];
+        var z: int = 0;
+        while (z < 24) {
+            ev[z] = 0;
+            z = z + 1;
+        }
+        var c: int = this.script[this.scriptPos];
+        if (c == 59) {
+            ev[0] = sdl_keydown();
+            ev[5] = key_return();
+        } else if (c == 35) {
+            ev[0] = sdl_keydown();
+            ev[5] = key_backspace();
+        } else {
+            ev[0] = sdl_textinput();
+            ev[3] = c;
+        }
+        SDL_PushEvent(ev);
+        this.scriptPos = this.scriptPos + 1;
+    }
+
+    // SDL_TextInputEvent の text[32] は event[3]〜event[10]（12 バイト目から）
+    func addTextBytes(word: int) -> int {
+        var v: long = word;
+        if (v < 0) {
+            var wrap: long = 65536;
+            wrap = wrap * 65536;
+            v = v + wrap;
+        }
+        var k: int = 0;
+        while (k < 4) {
+            let bt: int = v % 256;
+            if (bt == 0) {
+                return 1;
+            }
+            if (bt >= 32) {
+                if (bt <= 126) {
+                    let ch: string = char_str(bt);
+                    this.input.addText(ch);
+                }
+            }
+            v = v / 256;
+            k = k + 1;
+        }
+        return 0;
+    }
+
+    func saveScreenshot() {
+        // SDL_PIXELFORMAT_ARGB8888 = 372645892
+        let fmt: int = 372645892;
+        let surf: pointer = SDL_CreateRGBSurfaceWithFormat(0, this.screenWidth, this.screenHeight, 32, fmt);
+        if (surf == pointer.null) {
+            let e1: string = "screenshot: surface failed: %s\n";
+            printf(e1, SDL_GetError());
+            return 0;
+        }
+        // SDL_Surface: pixels は先頭から 32 バイト目
+        var pixels: pointer = pointer.null;
+        memcpy(&pixels, surf + 32, 8);
+        SDL_RenderReadPixels(this.renderer, pointer.null, fmt, pixels, this.screenWidth * 4);
+        let path: string = "build/screenshot.bmp";
+        let mode: string = "wb";
+        SDL_SaveBMP_RW(surf, SDL_RWFromFile(path, mode), 1);
+        SDL_FreeSurface(surf);
+        let ok: string = "screenshot: saved %s (frame %d)\n";
+        printf(ok, path, this.frameCount);
+    }
+
+    override func run() {
+        var event: int[24];
+        SDL_StartTextInput();
+        while (this.running == 1) {
+            this.input.clear();
+            this.feedScript();
+
+            while (SDL_PollEvent(event) != 0) {
+                let eventType: int = event[0];
+                if (eventType == sdl_quit()) {
+                    this.running = 0;
+                }
+                if (eventType == sdl_keydown()) {
+                    let keycode: int = event[5];
+                    if (keycode == key_escape()) {
+                        this.running = 0;
+                    }
+                    if (keycode == key_return()) {
+                        this.input.enter = this.input.enter + 1;
+                    }
+                    if (keycode == key_kp_enter()) {
+                        this.input.enter = this.input.enter + 1;
+                    }
+                    if (keycode == key_backspace()) {
+                        this.input.backspace = this.input.backspace + 1;
+                    }
+                }
+                if (eventType == sdl_textinput()) {
+                    var w: int = 3;
+                    var ended: int = 0;
+                    while (w < 11) {
+                        if (ended == 0) {
+                            ended = this.addTextBytes(event[w]);
+                        }
+                        w = w + 1;
+                    }
+                }
+            }
+
+            if (this.scene != null) {
+                this.scene.update();
+            }
+
+            if (this.crt != null) {
+                this.crt.begin(this.renderer, this.bgR, this.bgG, this.bgB);
+            } else {
+                SDL_SetRenderDrawColor(this.renderer, this.bgR, this.bgG, this.bgB, 255);
+                SDL_RenderClear(this.renderer);
+            }
+            if (this.scene != null) {
+                this.scene.render(this.renderer);
+            }
+            if (this.crt != null) {
+                this.crt.end(this.renderer);
+            }
+
+            this.frameCount = this.frameCount + 1;
+            if (this.shotFrame > 0) {
+                if (this.frameCount == this.shotFrame) {
+                    this.saveScreenshot();
+                    this.running = 0;
+                }
+            }
+
+            SDL_RenderPresent(this.renderer);
+            SDL_Delay(this.frameDelay);
+        }
+        SDL_StopTextInput();
+        if (this.crt != null) {
+            this.crt.destroy();
+        }
+        this.cleanup();
+    }
+}

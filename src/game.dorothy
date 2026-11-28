@@ -1,0 +1,121 @@
+// ゲーム全体の状態: ネットワーク、追跡ゲージ、進行状態、実行中の crack
+import "machine.dorothy";
+import "stage.dorothy";
+
+func state_playing() -> int { return 0; }
+func state_clear() -> int { return 1; }
+func state_over() -> int { return 2; }
+
+// 追跡ゲージは 1/1000 % 単位で持つ（100% = 100000）
+func trace_max() -> int { return 100000; }
+
+// 追跡ゲージの上がり方（%）
+func trace_scan() -> int { return 2; }
+func trace_probe() -> int { return 3; }
+func trace_login_fail() -> int { return 10; }
+func trace_rm_logs() -> int { return 15; }
+func trace_crack_total(level: int) -> int {
+    if (level == 1) { return 8; }
+    return 16;
+}
+
+// crack にかかるフレーム数（60fps）
+func crack_frames(level: int) -> int {
+    if (level == 1) { return 180; }
+    return 360;
+}
+
+class Game {
+    var network: Network;
+    var trace: int;
+    var state: int;
+
+    // 実行中の crack（jobActive = 1 の間だけ有効）
+    var jobActive: int;
+    var jobMachine: Machine?;
+    var jobPort: int;
+    var jobFrame: int;
+    var jobTotal: int;
+    var jobTracePerFrame: int;
+    var jobLabel: string;
+
+    constructor() {
+        this.network = make_network();
+        this.trace = 0;
+        this.state = state_playing();
+        this.jobActive = 0;
+        this.jobMachine = null;
+        this.jobPort = 0;
+        this.jobFrame = 0;
+        this.jobTotal = 1;
+        this.jobTracePerFrame = 0;
+        this.jobLabel = "";
+    }
+
+    func reset() {
+        this.network = make_network();
+        this.trace = 0;
+        this.state = state_playing();
+        this.jobActive = 0;
+        this.jobMachine = null;
+    }
+
+    // 注意: dist/dorothy（11/01 版）は二項演算子を右から結合する（a * b / c = a * (b / c)）。
+    // 同じ優先順位の演算子を 2 つ以上並べるときは必ず括弧を付ける。
+    func tracePercent() -> int {
+        return this.trace / 1000;
+    }
+
+    // 追跡ゲージを幅 width に換算した長さ
+    func traceScaled(width: int) -> int {
+        let t: int = this.trace;
+        return (width * t) / trace_max();
+    }
+
+    // crack の進み具合を幅 width に換算した長さ
+    func jobScaled(width: int) -> int {
+        let f: int = this.jobFrame;
+        let total: int = this.jobTotal;
+        if (total <= 0) { return 0; }
+        return (width * f) / total;
+    }
+
+    // percent % 上げる。100% に達したらゲームオーバー
+    func addTrace(percent: int) {
+        this.addTraceMilli(percent * 1000);
+    }
+
+    func addTraceMilli(milli: int) {
+        if (this.state != state_playing()) { return 0; }
+        this.trace = this.trace + milli;
+        if (this.trace < 0) { this.trace = 0; }
+        if (this.trace >= trace_max()) {
+            this.trace = trace_max();
+            this.state = state_over();
+            this.jobActive = 0;
+        }
+    }
+
+    func startCrack(m: Machine, port: int, label: string) {
+        this.jobActive = 1;
+        this.jobMachine = m;
+        this.jobPort = port;
+        this.jobFrame = 0;
+        this.jobTotal = crack_frames(m.level);
+        this.jobTracePerFrame = (trace_crack_total(m.level) * 1000) / this.jobTotal;
+        this.jobLabel = label;
+    }
+
+    // 1 フレーム進める。終わったフレームだけ 1 を返す
+    func stepCrack() -> int {
+        if (this.jobActive == 0) { return 0; }
+        this.jobFrame = this.jobFrame + 1;
+        this.addTraceMilli(this.jobTracePerFrame);
+        if (this.jobActive == 0) { return 0; }
+        if (this.jobFrame >= this.jobTotal) {
+            this.jobActive = 0;
+            return 1;
+        }
+        return 0;
+    }
+}

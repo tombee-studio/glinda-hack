@@ -1,0 +1,174 @@
+// 文字列ユーティリティ
+//
+// 注意（dist/dorothy 2026-11-01 版で確認）:
+//   関数呼び出しの結果同士を直接 + でつなぐと、結果の文字列が壊れる。
+//     NG: let s: string = str_sub(a, 0, 3) + char_str(65);
+//     OK: let x: string = str_sub(a, 0, 3); let y: string = char_str(65); let s: string = x + y;
+//   必ず一度変数に受けてから連結すること。
+//
+// 文字列は malloc されたまま解放されないので、毎フレーム新しい文字列を作らないこと。
+import "stdlib.h";
+import "string.h";
+
+func str_len(s: string) -> int {
+    return strlen(s);
+}
+
+// C の char* を string にコピーする
+func cstr_to_str(p: pointer) -> string {
+    if (p == pointer.null) { return ""; }
+    let res: string = "" + p;
+    return res;
+}
+
+// 文字コード 1 つから 1 文字の string を作る
+func char_str(code: int) -> string {
+    var c: char = code;
+    let buf: pointer = calloc(2, 1);
+    if (buf == pointer.null) { return ""; }
+    memcpy(buf, &c, 1);
+    let res: string = "" + buf;
+    free(buf);
+    return res;
+}
+
+// s[start] から len 文字を切り出す（範囲外は切り詰める）
+func str_sub(s: string, start: int, len: int) -> string {
+    let n: int = strlen(s);
+    var st: int = start;
+    if (st < 0) { st = 0; }
+    if (st > n) { st = n; }
+    var l: int = len;
+    if (st + l > n) { l = n - st; }
+    if (l <= 0) { return ""; }
+    let buf: pointer = calloc(l + 1, 1);
+    if (buf == pointer.null) { return ""; }
+    var i: int = 0;
+    while (i < l) {
+        var c: char = s[st + i];
+        memcpy(buf + i, &c, 1);
+        i = i + 1;
+    }
+    let res: string = "" + buf;
+    free(buf);
+    return res;
+}
+
+// 文字コード code が最初に現れる位置。無ければ -1
+func str_index_of_char(s: string, code: int) -> int {
+    let n: int = strlen(s);
+    var i: int = 0;
+    while (i < n) {
+        var c: int = s[i];
+        if (c == code) { return i; }
+        i = i + 1;
+    }
+    return 0 - 1;
+}
+
+// 先頭と末尾の空白を取り除く
+func str_trim(s: string) -> string {
+    let n: int = strlen(s);
+    var a: int = 0;
+    var moving: int = 1;
+    while (moving == 1) {
+        moving = 0;
+        if (a < n) {
+            var c: int = s[a];
+            if (c == 32) {
+                a = a + 1;
+                moving = 1;
+            }
+        }
+    }
+    var b: int = n;
+    moving = 1;
+    while (moving == 1) {
+        moving = 0;
+        if (b > a) {
+            var c2: int = s[b - 1];
+            if (c2 == 32) {
+                b = b - 1;
+                moving = 1;
+            }
+        }
+    }
+    let res: string = str_sub(s, a, b - a);
+    return res;
+}
+
+// 両端が同じ引用符（' か "）なら外す
+func str_unquote(s: string) -> string {
+    let n: int = strlen(s);
+    if (n < 2) { return s; }
+    var first: int = s[0];
+    var last: int = s[n - 1];
+    if (first == last) {
+        if (first == 39) {
+            let r1: string = str_sub(s, 1, n - 2);
+            return r1;
+        }
+        if (first == 34) {
+            let r2: string = str_sub(s, 1, n - 2);
+            return r2;
+        }
+    }
+    return s;
+}
+
+// 整数を 10 進の文字列にする
+func int_to_str(val: int) -> string {
+    if (val == 0) { return "0"; }
+    var v: int = val;
+    var neg: int = 0;
+    if (v < 0) {
+        neg = 1;
+        v = 0 - v;
+    }
+    var res: string = "";
+    while (v > 0) {
+        let d: int = v % 10;
+        let ch: string = char_str(48 + d);
+        let prev: string = res;
+        res = ch + prev;
+        v = v / 10;
+    }
+    if (neg == 1) {
+        let minus: string = "-";
+        let body: string = res;
+        res = minus + body;
+    }
+    return res;
+}
+
+// 連結のヘルパー（引数は変数で渡すので、関数呼び出し同士の連結バグを避けられる）
+func cat2(a: string, b: string) -> string {
+    let r: string = a + b;
+    return r;
+}
+
+func cat3(a: string, b: string, c: string) -> string {
+    let ab: string = a + b;
+    let r: string = ab + c;
+    return r;
+}
+
+func cat4(a: string, b: string, c: string, d: string) -> string {
+    let ab: string = a + b;
+    let abc: string = ab + c;
+    let r: string = abc + d;
+    return r;
+}
+
+// 幅 width になるまで右に空白を足す
+func str_pad_right(s: string, width: int) -> string {
+    var out: string = s;
+    var n: int = strlen(s);
+    while (n < width) {
+        let prev: string = out;
+        let sp: string = " ";
+        out = prev + sp;
+        n = n + 1;
+    }
+    return out;
+}

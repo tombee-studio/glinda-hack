@@ -1,0 +1,185 @@
+// ブラウン管（CRT）風の後処理
+//  1. Scene をいったんテクスチャ（target）に描く
+//  2. target を格子メッシュに貼り、SDL_RenderGeometry で樽型に歪ませて画面へ描く
+//     - 頂点色で周辺を暗くする（ビネット）
+//     - R / G / B を左右に少しずらして加算合成する（色にじみ）
+//  3. 歪ませた後の画面に走査線を重ねる
+//  流れる明るい線は target に描くので、画面の湾曲に沿って曲がる。
+import "stdlib.h";
+import "string.h";
+import "SDL2/SDL.h";
+
+// SDL_Vertex = position(float x, y) 8B + color(RGBA) 4B + tex_coord(float u, v) 8B
+func crt_vertex_bytes() -> int { return 20; }
+
+class CrtRenderer {
+    var width: int;
+    var height: int;
+    var target: pointer;
+    var cols: int;
+    var rows: int;
+    var vertexCount: int;
+    var meshR: pointer;
+    var meshG: pointer;
+    var meshB: pointer;
+    var frame: int;
+
+    // 調整用パラメータ
+    var curvature: double;    // 樽型の強さ（0 で平面）
+    var vignette: double;     // 四隅の暗さ（0〜1）
+    var aberration: double;   // R と B のずれ（ピクセル）
+    var scanlineAlpha: int;   // 走査線の濃さ（0〜255）
+
+    constructor(w: int, h: int) {
+        this.width = w;
+        this.height = h;
+        this.target = pointer.null;
+        this.cols = 32;
+        this.rows = 24;
+        this.vertexCount = this.cols * this.rows * 6;
+        this.meshR = pointer.null;
+        this.meshG = pointer.null;
+        this.meshB = pointer.null;
+        this.frame = 0;
+        this.curvature = 0.07;
+        this.vignette = 0.5;
+        this.aberration = 0.7;
+        this.scanlineAlpha = 55;
+    }
+
+    func init(ren: pointer) -> int {
+        // SDL_PIXELFORMAT_ARGB8888 = 372645892, SDL_TEXTUREACCESS_TARGET = 2
+        this.target = SDL_CreateTexture(ren, 372645892, 2, this.width, this.height);
+        if (this.target == pointer.null) {
+            let err: string = "crt: texture failed: %s\n";
+            printf(err, SDL_GetError());
+            return 1;
+        }
+        SDL_SetTextureScaleMode(this.target, 1);   // SDL_ScaleModeLinear
+        SDL_SetTextureBlendMode(this.target, 2);   // SDL_BLENDMODE_ADD
+        SDL_SetRenderDrawBlendMode(ren, 1);        // SDL_BLENDMODE_BLEND（半透明の矩形用）
+
+        this.meshR = this.buildMesh(this.aberration, 1, 0, 0);
+        this.meshG = this.buildMesh(0.0, 0, 1, 0);
+        this.meshB = this.buildMesh(0.0 - this.aberration, 0, 0, 1);
+        return 0;
+    }
+
+    func writeVertex(buf: pointer, index: int, x: double, y: double, color: long, u: double, v: double) {
+        if (buf == pointer.null) { return 0; }
+        let at: pointer = buf + index * crt_vertex_bytes();
+        if (at == pointer.null) { return 0; }
+        var fx: float = x;
+        var fy: float = y;
+        var col: long = color;
+        var fu: float = u;
+        var fv: float = v;
+        memcpy(at, &fx, 4);
+        memcpy(at + 4, &fy, 4);
+        memcpy(at + 8, &col, 4);
+        memcpy(at + 12, &fu, 4);
+        memcpy(at + 16, &fv, 4);
+    }
+
+    // 格子点 (gi, gj) の頂点を書く
+    func putGridVertex(buf: pointer, index: int, gi: int, gj: int, dx: double, rOn: int, gOn: int, bOn: int) {
+        var u: double = gi;
+        u = u / this.cols;
+        var v: double = gj;
+        v = v / this.rows;
+
+        // 正規化座標 (-1〜1)。中心から離れるほど縮めると、辺が外へ膨らむ樽型になる
+        let nx: double = u * 2.0 - 1.0;
+        let ny: double = v * 2.0 - 1.0;
+        let r2: double = nx * nx + ny * ny;
+        let k: double = this.curvature;
+        let shrink: double = ((1.0 - k * r2) / (1.0 - k)) * 0.97;
+        let sx: double = (nx * shrink + 1.0) * 0.5 * this.width + dx;
+        let sy: double = (ny * shrink + 1.0) * 0.5 * this.height;
+
+        // ビネット: 四隅 (r2 = 2) で 1 - vignette まで暗くする
+        var bright: double = 1.0 - this.vignette * r2 * r2 * 0.25;
+        if (bright < 0.0) { bright = 0.0; }
+        var level: long = bright * 255.0;
+        // alpha = 255（リテラル 4278190080 は int の範囲を超えるので掛け算で作る）
+        var color: long = 255;
+        color = color * 16777216;
+        if (rOn == 1) { color = color + level; }
+        if (gOn == 1) { color = color + level * 256; }
+        if (bOn == 1) { color = color + level * 65536; }
+
+        this.writeVertex(buf, index, sx, sy, color, u, v);
+    }
+
+    // 三角形リストのメッシュを作る（1 マス = 三角形 2 つ = 6 頂点）
+    func buildMesh(dx: double, rOn: int, gOn: int, bOn: int) -> pointer {
+        let buf: pointer = calloc(this.vertexCount, crt_vertex_bytes());
+        var idx: int = 0;
+        var j: int = 0;
+        while (j < this.rows) {
+            var i: int = 0;
+            while (i < this.cols) {
+                this.putGridVertex(buf, idx, i, j, dx, rOn, gOn, bOn);
+                this.putGridVertex(buf, idx + 1, i + 1, j, dx, rOn, gOn, bOn);
+                this.putGridVertex(buf, idx + 2, i + 1, j + 1, dx, rOn, gOn, bOn);
+                this.putGridVertex(buf, idx + 3, i, j, dx, rOn, gOn, bOn);
+                this.putGridVertex(buf, idx + 4, i + 1, j + 1, dx, rOn, gOn, bOn);
+                this.putGridVertex(buf, idx + 5, i, j + 1, dx, rOn, gOn, bOn);
+                idx = idx + 6;
+                i = i + 1;
+            }
+            j = j + 1;
+        }
+        return buf;
+    }
+
+    // Scene を描く前に呼ぶ: 描画先を target に切り替えて背景色で塗る
+    func begin(ren: pointer, r: int, g: int, b: int) {
+        SDL_SetRenderTarget(ren, this.target);
+        SDL_SetRenderDrawColor(ren, r, g, b, 255);
+        SDL_RenderClear(ren);
+    }
+
+    // 上から下へゆっくり流れる明るい線（動画の横線）
+    func drawRollingLine(ren: pointer) {
+        let period: int = this.height + 60;
+        let y: int = (this.frame * 2) % period - 30;
+        glinda_draw_rect(ren, 0, y - 6, this.width, 14, 180, 200, 255, 10);
+        glinda_draw_rect(ren, 0, y, this.width, 2, 200, 220, 255, 40);
+    }
+
+    // Scene を描いた後に呼ぶ: 歪ませて画面へ出し、走査線を重ねる
+    func end(ren: pointer) {
+        this.frame = this.frame + 1;
+        this.drawRollingLine(ren);
+
+        SDL_SetRenderTarget(ren, pointer.null);
+        SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
+        SDL_RenderClear(ren);
+
+        // ちらつき: 明るさを毎フレーム少しだけ揺らす
+        let f: int = 238 + rand() % 18;
+        SDL_SetTextureColorMod(this.target, f, f, f);
+
+        SDL_RenderGeometry(ren, this.target, this.meshR, this.vertexCount, pointer.null, 0);
+        SDL_RenderGeometry(ren, this.target, this.meshG, this.vertexCount, pointer.null, 0);
+        SDL_RenderGeometry(ren, this.target, this.meshB, this.vertexCount, pointer.null, 0);
+
+        // 走査線: 2 行ごとに暗い線
+        var y: int = 1;
+        while (y < this.height) {
+            glinda_draw_rect(ren, 0, y, this.width, 1, 0, 0, 0, this.scanlineAlpha);
+            y = y + 2;
+        }
+    }
+
+    func destroy() {
+        if (this.target != pointer.null) {
+            SDL_DestroyTexture(this.target);
+            this.target = pointer.null;
+        }
+        if (this.meshR != pointer.null) { free(this.meshR); this.meshR = pointer.null; }
+        if (this.meshG != pointer.null) { free(this.meshG); this.meshG = pointer.null; }
+        if (this.meshB != pointer.null) { free(this.meshB); this.meshB = pointer.null; }
+    }
+}

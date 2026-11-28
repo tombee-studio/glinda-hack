@@ -1,0 +1,64 @@
+// 共通 Component（glinda_demo.dorothy の Transform / RectRenderer を流用）
+
+class TransformComponent: Component {
+    var x: int;
+    var y: int;
+    var width: int;
+    var height: int;
+
+    constructor(x: int, y: int, w: int, h: int) {
+        this.x = x;
+        this.y = y;
+        this.width = w;
+        this.height = h;
+    }
+
+    override func getName() -> string {
+        return "Transform";
+    }
+
+    override func init() {}
+    override func update() {}
+    override func render(ren: pointer) {}
+}
+
+class RectRendererComponent: Component {
+    var r: int;
+    var g: int;
+    var b: int;
+    var a: int;
+
+    constructor(r: int, g: int, b: int, a: int) {
+        this.r = r;
+        this.g = g;
+        this.b = b;
+        this.a = a;
+    }
+
+    override func getName() -> string {
+        return "RectRenderer";
+    }
+
+    override func init() {}
+    override func update() {}
+
+    override func render(ren: pointer) {
+        var entityRef: Entity? = this.entity;
+        if (entityRef == null) { return 0; }
+        let tName: string = "Transform";
+        var t: TransformComponent? = entityRef.getComponent(tName);
+        if (t != null) {
+            glinda_draw_rect(ren, t.x, t.y, t.width, t.height, this.r, this.g, this.b, this.a);
+        }
+    }
+}
+
+// 色付き矩形の Entity を作って Scene に追加する
+func add_rect(scene: Scene, x: int, y: int, w: int, h: int, r: int, g: int, b: int) {
+    let e: Entity = Entity();
+    let t: TransformComponent = TransformComponent(x, y, w, h);
+    let rr: RectRendererComponent = RectRendererComponent(r, g, b, 255);
+    e.addComponent(t);
+    e.addComponent(rr);
+    scene.addEntity(e);
+}

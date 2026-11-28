@@ -1,0 +1,105 @@
+// 矩形でドットを描く 5x9 ビットマップフォント（ASCII 32-126）
+// 本体 7 行 + 下に伸びる部分 2 行（g j p q y など）
+import "string.h";
+import "font_data.dorothy";
+
+class BitmapFont {
+    var data: string;
+    var scale: int;
+
+    constructor(scale: int) {
+        this.data = font_data();
+        this.scale = scale;
+    }
+
+    // 1 文字分の送り幅（5 ドット + 1 ドットの字間）
+    func advance() -> int {
+        return 6 * this.scale;
+    }
+
+    // 1 行分の高さ（9 ドット + 2 ドットの行間）
+    func lineHeight() -> int {
+        return 11 * this.scale;
+    }
+
+    func textWidth(text: string) -> int {
+        let n: int = strlen(text);
+        return n * this.advance();
+    }
+
+    // 横に連続する点灯ドットを 1 つの矩形にまとめて描く
+    func drawChar(ren: pointer, c: int, x: int, y: int, r: int, g: int, b: int) {
+        if (c < 33) { return 0; }
+        if (c > 126) { return 0; }
+        let s: int = this.scale;
+        let base: int = (c - 32) * 9;
+        var row: int = 0;
+        while (row < 9) {
+            var bits: int = this.data[base + row];
+            bits = bits - 48;
+            var runStart: int = 0 - 1;
+            var mask: int = 16;
+            var col: int = 0;
+            while (col < 5) {
+                let lit: int = (bits / mask) % 2;
+                if (lit == 1) {
+                    if (runStart < 0) {
+                        runStart = col;
+                    }
+                } else {
+                    if (runStart >= 0) {
+                        glinda_draw_rect(ren, x + runStart * s, y + row * s, (col - runStart) * s, s, r, g, b, 255);
+                        runStart = 0 - 1;
+                    }
+                }
+                mask = mask / 2;
+                col = col + 1;
+            }
+            if (runStart >= 0) {
+                glinda_draw_rect(ren, x + runStart * s, y + row * s, (5 - runStart) * s, s, r, g, b, 255);
+            }
+            row = row + 1;
+        }
+    }
+
+    func drawText(ren: pointer, text: string, x: int, y: int, r: int, g: int, b: int) {
+        let n: int = strlen(text);
+        this.drawTextRange(ren, text, 0, n, x, y, r, g, b);
+    }
+
+    // 0 以上の整数を文字列を作らずに描く。描いた幅を返す
+    func drawNumber(ren: pointer, value: int, x: int, y: int, r: int, g: int, b: int) -> int {
+        var v: int = value;
+        if (v < 0) { v = 0; }
+        var digits: int = 1;
+        var p: int = 10;
+        while (p <= v) {
+            digits = digits + 1;
+            p = p * 10;
+        }
+        let adv: int = this.advance();
+        var i: int = digits - 1;
+        while (i >= 0) {
+            let d: int = v % 10;
+            this.drawChar(ren, 48 + d, x + i * adv, y, r, g, b);
+            v = v / 10;
+            i = i - 1;
+        }
+        return digits * adv;
+    }
+
+    // text[from] から text[to - 1] までを、text[from] が x に来るように描く。
+    // 部分文字列を作らずに色分けするためのもの（毎フレームの文字列生成を避ける）。
+    func drawTextRange(ren: pointer, text: string, from: int, to: int, x: int, y: int, r: int, g: int, b: int) {
+        let n: int = strlen(text);
+        var end: int = to;
+        if (end > n) { end = n; }
+        let adv: int = this.advance();
+        var i: int = from;
+        while (i < end) {
+            var c: int = text[i];
+            this.drawChar(ren, c, x + (i - from) * adv, y, r, g, b);
+            i = i + 1;
+        }
+    }
+}

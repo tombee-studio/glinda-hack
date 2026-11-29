@@ -1,0 +1,219 @@
+{
+  "title": "PROJECT ORPHEUS",
+  "start": "m0",
+  "intro": [
+    {"wait": 0.5, "text": "Booting system..."},
+    {"wait": 1.0, "text": "Login: NEC_PC-1998"},
+    {"wait": 0.6, "text": "You have mail. type: cat memo.txt  (help: help)"}
+  ],
+  "goal": [
+    {
+      "type": "hacked",
+      "machine": "m6",
+      "label": "steal Project ORPHEUS from the Kurogane mainframe"
+    }
+  ],
+  "clear": {
+    "title": "ACCESS GRANTED",
+    "message": "*** PROJECT ORPHEUS DOWNLOADED ***"
+  },
+  "lans": [
+    {
+      "id": "lan0",
+      "label": "HOME LAN 192.168.11.0/24",
+      "x": 48,
+      "y": 6,
+      "w": 204,
+      "h": 146
+    },
+    {
+      "id": "lan1",
+      "label": "KUROGANE LAN 10.0.0.0/24",
+      "x": 388,
+      "y": 6,
+      "w": 204,
+      "h": 146
+    }
+  ],
+  "machines": [
+    {
+      "id": "m0",
+      "name": "NEC_PC-1998",
+      "ip": "192.168.11.3",
+      "kind": "pc",
+      "lan": "lan0",
+      "pos": [90, 50],
+      "user": "tomoya",
+      "password": "",
+      "level": 1,
+      "ports": [],
+      "links": ["m1"],
+      "files": [
+        {
+          "name": "memo.txt",
+          "text": "From: an old friend\nKurogane Denshi hides 'Project ORPHEUS' on its\nmainframe. Their network is reachable through the\nBBS host on our LAN. Start with: scan\nLogging in is not enough. 'status' shows what it\ntakes to fully hack a machine, and you can only move\non from machines you fully hacked.\nEvery move raises TRACE. 'rm logs' erases your\ntraces on a host you are in (-15%, once each)."
+        }
+      ]
+    },
+    {
+      "id": "m1",
+      "name": "PC-9821",
+      "ip": "192.168.11.8",
+      "kind": "pc",
+      "lan": "lan0",
+      "pos": [210, 50],
+      "user": "guest",
+      "password": "nightowl",
+      "level": 1,
+      "ports": [
+        {"port": 23, "service": "telnet"}
+      ],
+      "links": ["m0", "m2", "m3"],
+      "files": [
+        {
+          "name": "board.txt",
+          "text": "[NIGHT OWL BBS]\n#102 hiro: my FM-TOWNS is on this LAN now\n#103 anon: hiro, your password is just your\n     machine name in lower case. change it!!\n#104 sysop: the Kurogane gateway is 172.16.0.1.\n     don't poke it. they log everything."
+        }
+      ],
+      "hack": [
+        {"type": "login"},
+        {"type": "read", "file": "board.txt"}
+      ]
+    },
+    {
+      "id": "m2",
+      "name": "FM-TOWNS",
+      "ip": "192.168.11.21",
+      "kind": "pc",
+      "lan": "lan0",
+      "pos": [130, 118],
+      "user": "hiro",
+      "password": "fm-towns",
+      "level": 1,
+      "ports": [
+        {"port": 21, "service": "ftp"}
+      ],
+      "links": ["m1"],
+      "files": [
+        {
+          "name": "diary.txt",
+          "text": "Mar 3: quit Kurogane Denshi today. Founded in\n1987 and nothing has changed since. Same old\nfounding-year poster in every meeting room.\nMar 9: Kenji still works on that secret thing\nat the dev lab. Good luck, Kenji."
+        }
+      ],
+      "hack": [
+        {"type": "login"},
+        {"type": "read", "file": "diary.txt"}
+      ]
+    },
+    {
+      "id": "m3",
+      "name": "KUROGANE-GW",
+      "ip": "172.16.0.1",
+      "kind": "router",
+      "lan": "",
+      "pos": [320, 50],
+      "user": "sysop",
+      "password": "gate2000",
+      "level": 2,
+      "ports": [
+        {"port": 22, "service": "ssh"}
+      ],
+      "links": ["m1", "m4", "m5"],
+      "files": [
+        {
+          "name": "routes.txt",
+          "text": "internal routes\n  10.0.0.5    mail server\n  10.0.0.7    dev workstation (kenji)\n  10.0.0.99   mainframe. does not answer scans.\n              reachable from the dev workstation."
+        }
+      ],
+      "hack": [
+        {"type": "login"},
+        {
+          "type": "rm_logs",
+          "label": "erase the gateway's logs (rm logs)"
+        }
+      ]
+    },
+    {
+      "id": "m4",
+      "name": "MX-SERVER",
+      "ip": "10.0.0.5",
+      "kind": "pc",
+      "lan": "lan1",
+      "pos": [450, 50],
+      "user": "postmaster",
+      "password": "mx2000",
+      "level": 2,
+      "ports": [
+        {"port": 22, "service": "ssh"},
+        {"port": 25, "service": "smtp"}
+      ],
+      "links": ["m3"],
+      "files": [
+        {
+          "name": "inbox.txt",
+          "text": "From: admin@kurogane\nTo: all-staff\nSubject: mainframe root password policy\nRoot passwords are now <codename>-<the year\nwe were founded>, all lower case.\nExample: apollo-1999"
+        }
+      ],
+      "hack": [
+        {"type": "login"},
+        {"type": "read", "file": "inbox.txt"}
+      ]
+    },
+    {
+      "id": "m5",
+      "name": "DEV-WS",
+      "ip": "10.0.0.7",
+      "kind": "pc",
+      "lan": "lan1",
+      "pos": [450, 118],
+      "user": "kenji",
+      "password": "kenji77",
+      "level": 1,
+      "ports": [
+        {"port": 22, "service": "ssh"}
+      ],
+      "links": ["m3", "m6"],
+      "files": [
+        {
+          "name": "todo.txt",
+          "text": "TODO\n- finish the ORPHEUS loader before review\n- ask admin why the mainframe rejects my pw\n- ORPHEUS is a codename. never write it down\n  (oops)"
+        }
+      ],
+      "hack": [
+        {"type": "login"},
+        {"type": "read", "file": "todo.txt"}
+      ]
+    },
+    {
+      "id": "m6",
+      "name": "MAINFRAME",
+      "ip": "10.0.0.99",
+      "kind": "pc",
+      "lan": "lan1",
+      "pos": [550, 118],
+      "user": "root",
+      "password": "orpheus-1987",
+      "level": 3,
+      "ports": [
+        {"port": 22, "service": "ssh"}
+      ],
+      "links": ["m5"],
+      "hidden": true,
+      "files": [
+        {
+          "name": "orpheus.dat",
+          "text": "PROJECT ORPHEUS  -  CLASSIFIED\n  a mind uploaded into a terminal never sleeps.\n  ...downloading 640KB ... done."
+        }
+      ],
+      "hack": [
+        {"type": "login"},
+        {
+          "type": "read",
+          "file": "orpheus.dat",
+          "label": "download orpheus.dat (cat it)"
+        }
+      ],
+      "login_message": "This is it. find the data with ls."
+    }
+  ]
+}

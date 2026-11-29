@@ -1,0 +1,6 @@
+{
+  "stages": [
+    "data/tutorial.json",
+    "data/stage1.json"
+  ]
+}

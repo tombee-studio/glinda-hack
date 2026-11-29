@@ -9,13 +9,16 @@ import "strings.dorothy";
 import "mck_funcs.dorothy";
 import "game_view.dorothy";
 
-// 色（緑 = システムの文字、水色 = プレイヤーが打った文字）
+// 色（緑 = システムの文字、水色 = プレイヤーが打った文字、黄色 = チュートリアルの案内）
 func term_green_r() -> int { return 130; }
 func term_green_g() -> int { return 210; }
 func term_green_b() -> int { return 130; }
 func term_cyan_r() -> int { return 120; }
 func term_cyan_g() -> int { return 210; }
 func term_cyan_b() -> int { return 255; }
+func term_note_r() -> int { return 230; }
+func term_note_g() -> int { return 200; }
+func term_note_b() -> int { return 50; }
 
 class TerminalComponent : Component {
     var font: BitmapFont;
@@ -29,6 +32,7 @@ class TerminalComponent : Component {
     // 表示済みの行。splits[i] 文字目までが緑、それ以降が水色
     var lines: Array<string>;
     var splits: Array<int>;
+    var notes: Array<int>;       // 1 = 案内の行（全部黄色）
 
     var input: string;
     var inputState: InputState?;
@@ -46,6 +50,7 @@ class TerminalComponent : Component {
         this.frame = 0;
         this.lines = [];
         this.splits = [];
+        this.notes = [];
         this.input = "";
         this.inputState = null;
         this.pendingEnter = 0;
@@ -63,6 +68,15 @@ class TerminalComponent : Component {
 
     // システムの出力（全部緑）。'\n' で複数行に分ける
     func printText(text: string) {
+        this.printLines(text, 0);
+    }
+
+    // チュートリアルの案内（全部黄色）
+    func printNote(text: string) {
+        this.printLines(text, 1);
+    }
+
+    func printLines(text: string, note: int) {
         let n: int = strlen(text);
         var start: int = 0;
         var i: int = 0;
@@ -73,6 +87,7 @@ class TerminalComponent : Component {
                 let line: string = str_sub(text, start, i - start);
                 this.lines.push(line);
                 this.splits.push(strlen(line));
+                this.notes.push(note);
                 start = i + 1;
             }
             i = i + 1;
@@ -84,11 +99,13 @@ class TerminalComponent : Component {
         let full: string = cat2(prompt, cmd);
         this.lines.push(full);
         this.splits.push(strlen(prompt));
+        this.notes.push(0);
     }
 
     func clearScreen() {
         this.lines = [];
         this.splits = [];
+        this.notes = [];
     }
 
     // ---- 入力 ----
@@ -207,7 +224,12 @@ class TerminalComponent : Component {
         var row: int = 0;
         var i: int = first;
         while (i < total) {
-            this.drawLine(ren, this.lines[i], this.splits[i], this.y + row * lh);
+            let ly: int = this.y + (row * lh);
+            if (this.notes[i] == 1) {
+                this.font.drawText(ren, this.lines[i], this.x, ly, term_note_r(), term_note_g(), term_note_b());
+            } else {
+                this.drawLine(ren, this.lines[i], this.splits[i], ly);
+            }
             row = row + 1;
             i = i + 1;
         }
@@ -248,6 +270,13 @@ class TerminalSink : TermSink {
         var t: TerminalComponent? = this.term;
         if (t != null) {
             t.printText(text);
+        }
+    }
+
+    override func printNote(text: string) {
+        var t: TerminalComponent? = this.term;
+        if (t != null) {
+            t.printNote(text);
         }
     }
 

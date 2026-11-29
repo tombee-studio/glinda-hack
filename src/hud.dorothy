@@ -123,10 +123,16 @@ class EndScreenComponent: Component {
         if (st == "over") {
             this.drawCentered(ren, this.big, "CONNECTION LOST", cy - 26, 240, 70, 60);
         } else {
-            this.drawCentered(ren, this.big, "ACCESS GRANTED", cy - 26, 230, 200, 50);
+            this.drawCentered(ren, this.big, this.game.clearTitle, cy - 26, 230, 200, 50);
         }
         if ((this.frame / 30) % 2 == 0) {
-            this.drawCentered(ren, this.small, "press Enter to reboot", cy + 16, 130, 210, 130);
+            var hint: string = "press Enter to reboot";
+            if (st == "clear") {
+                if (this.game.hasNextStage() == 1) {
+                    hint = "press Enter to continue";
+                }
+            }
+            this.drawCentered(ren, this.small, hint, cy + 16, 130, 210, 130);
         }
     }
 }

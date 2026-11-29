@@ -5,7 +5,8 @@
   1 文字 4 フレーム、入力は 150 フレーム目から始まる。
 
 使い方:
-  GH_TYPE="$(python3 tools/solution.py)" GH_SCREENSHOT=3300 ./build/glinda-hack
+  GH_STAGE=1 GH_TYPE="$(python3 tools/solution.py)" GH_SCREENSHOT=3240 ./build/glinda-hack
+  （GH_STAGE=1 でチュートリアルを飛ばしてステージ 1 から始める）
   python3 tools/solution.py --frames   # 主な場面のフレーム番号を表示
 """
 import sys

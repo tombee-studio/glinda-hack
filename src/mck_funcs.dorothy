@@ -3,6 +3,7 @@
 // Munchkin には自前の関数定義・文字列操作・名前を組み立てての参照が無いので、ここで補う。
 //
 //   term_print(text)          端末に出力（改行で複数行）
+//   term_note(text)           端末に黄色で出力（チュートリアルの案内）
 //   term_clear()              端末を消す
 //   get(path) / set(path, v)  "m3.ip" のように組み立てたパスで変数を読み書き
 //   call(event, arg)          on <event>(param) を今すぐ実行（サブルーチン代わり。結果は変数で返す）
@@ -19,6 +20,7 @@ import "strings.dorothy";
 class TermSink {
     constructor() {}
     func printText(text: string) {}
+    func printNote(text: string) {}
     func clear() {}
 }
 
@@ -140,6 +142,16 @@ class FnTermPrint : MunchkinFunction {
     override func call(args: Array<MunchkinValue>, caller: MunchkinInstance?) -> MunchkinValue {
         let text: string = mck_arg_str(args, 0);
         this.sink.printText(text);
+        return MunchkinValue();
+    }
+}
+
+class FnTermNote : MunchkinFunction {
+    var sink: TermSink;
+    constructor(sink: TermSink) { this.sink = sink; }
+    override func call(args: Array<MunchkinValue>, caller: MunchkinInstance?) -> MunchkinValue {
+        let text: string = mck_arg_str(args, 0);
+        this.sink.printNote(text);
         return MunchkinValue();
     }
 }
@@ -296,6 +308,7 @@ class FnListDropLast : MunchkinFunction {
 
 func register_game_functions(rt: MunchkinRuntime, sink: TermSink) {
     rt.registerFunction("term_print", FnTermPrint(sink));
+    rt.registerFunction("term_note", FnTermNote(sink));
     rt.registerFunction("term_clear", FnTermClear(sink));
     rt.registerFunction("get", FnGet(rt));
     rt.registerFunction("set", FnSet(rt));

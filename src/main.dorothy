@@ -1,6 +1,6 @@
 // glinda-hack: レトロ PC 端末のハッキングゲーム
 //
-// ゲームのロジックとステージは Munchkin スクリプト（scripts/game.mck）にある。
+// ゲームのロジックは Munchkin スクリプト（scripts/game.mck）、ステージ（マシン・条件・チュートリアル）は data/*.json にある。
 // Dorothy 側はメインループ・入力・描画（端末 / アイコン / 追跡ゲージ / ブラウン管風の効果）と、
 // スクリプトから呼べるホスト関数（src/mck_funcs.dorothy）を受け持つ。
 import "stdio.h";
@@ -10,6 +10,8 @@ import "../lib/munchkin.dorothy";
 import "consts.dorothy";
 import "app.dorothy";
 import "mck_funcs.dorothy";
+import "json.dorothy";
+import "stage_data.dorothy";
 import "game_view.dorothy";
 import "terminal.dorothy";
 import "network_view.dorothy";
@@ -35,6 +37,11 @@ func main() -> int {
     registerGlindaStandardPack(rt);
     let sink: TerminalSink = TerminalSink();
     register_game_functions(rt, sink);
+    let data: StageData = StageData(rt, script_path());
+    if (data.loadGame(game_data_path()) != 1) {
+        return 1;
+    }
+    register_stage_functions(rt, data);
 
     // 毎フレーム rt.stepFrame() を回す（一番先に更新する）
     let bridge: MunchkinBridgeComponent = MunchkinBridgeComponent(rt);
@@ -42,8 +49,8 @@ func main() -> int {
     bridgeEntity.addComponent(bridge);
     scene.addEntity(bridgeEntity);
 
-    // スクリプトの状態を描画用に読む
-    let gameView: GameView = GameView(rt, script_path());
+    // スクリプトとステージの状態を描画用に読む
+    let gameView: GameView = GameView(rt, data);
     let gameEntity: Entity = Entity();
     gameEntity.addComponent(gameView);
     scene.addEntity(gameEntity);
@@ -74,9 +81,9 @@ func main() -> int {
     endEntity.addComponent(endScreen);
     scene.addEntity(endEntity);
 
-    // スクリプトを読む（エンティティはここで Scene に追加される）
+    // 最初のステージを読む（JSON のマシンをスクリプトのインスタンスにする）
     if (gameView.load() != 1) {
-        let msg: string = "failed to load %s (run from the project folder)\n";
+        let msg: string = "failed to load %s or the stage data (run from the project folder)\n";
         printf(msg, script_path());
         return 1;
     }

@@ -1,0 +1,514 @@
+// ステージの JSON（data/*.json）を読み、Munchkin のインスタンスに展開する。
+// 条件（マシンのハッキング完了条件・ステージのクリア条件・チュートリアルの進行条件）もここで判定する。
+//
+//   data/game.json          { "stages": ["data/tutorial.json", "data/stage1.json"] }
+//   data/<stage>.json       マシン・LAN・クリア条件・（チュートリアルなら steps）
+//
+// スクリプトから呼べる関数:
+//   data(path)              ステージ JSON の値（文字列 / 数値。無ければ ""）例: data("clear.message")
+//   data_count(path)        配列の長さ（無ければ 0）
+//   check(path, machine)    条件を満たしていれば 1。machine は "machine" を省いた条件の対象
+//   report(path, machine)   条件の一覧を "  [x] log in" のような行にしたもの
+//
+// 条件の書き方（配列はすべて満たせば成立）:
+//   {"type": "login"}                     ログインしたことがある
+//   {"type": "read", "file": "a.txt"}     cat で読んだ
+//   {"type": "rm_logs"}                   rm logs でログを消した
+//   {"type": "crack"} / {"type": "probe"} / {"type": "scan"}   そのマシンに対して / から実行した
+//   {"type": "discovered"} / {"type": "hacked"}               見つけた / ハッキングを完了した
+//   {"type": "command", "name": "help"}   直前に実行したコマンド（チュートリアル用）
+//   {"type": "all", "of": [...]} / {"type": "any", "of": [...]}
+//   どれも "machine": "m3" で対象を指定でき、"label" で status に出す説明を変えられる
+import "stdio.h";
+import "stdlib.h";
+import "string.h";
+import "json.dorothy";
+import "strings.dorothy";
+import "mck_funcs.dorothy";
+
+func mck_set_str(inst: MunchkinInstance, key: string, s: string) {
+    var v: MunchkinValue = MunchkinValue();
+    v.setString(s);
+    inst.setVar(key, v);
+}
+
+func mck_set_int(inst: MunchkinInstance, key: string, n: int) {
+    var v: MunchkinValue = MunchkinValue();
+    v.setInt(n);
+    inst.setVar(key, v);
+}
+
+// JSON オブジェクトのフィールドを文字列 / 整数で（無ければ既定値）
+func jstr(obj: JsonValue, key: string, def: string) -> string {
+    let v: JsonValue? = obj.get(key);
+    if (v == null) { return def; }
+    let s: string = v.asString();
+    return s;
+}
+
+func jint(obj: JsonValue, key: string, def: int) -> int {
+    let v: JsonValue? = obj.get(key);
+    if (v == null) { return def; }
+    return v.asInt();
+}
+
+func jbool(obj: JsonValue, key: string) -> int {
+    let v: JsonValue? = obj.get(key);
+    if (v == null) { return 0; }
+    return v.isTrue();
+}
+
+// 文字列の配列を "a,b,c" に
+func jcsv(obj: JsonValue, key: string) -> string {
+    let v: JsonValue? = obj.get(key);
+    if (v == null) { return ""; }
+    var out: string = "";
+    var i: int = 0;
+    while (i < v.items.length) {
+        let item: JsonValue = v.items[i];
+        let s: string = item.asString();
+        if (i > 0) {
+            out = cat3(out, ",", s);
+        } else {
+            out = s;
+        }
+        i = i + 1;
+    }
+    return out;
+}
+
+class StageData {
+    var rt: MunchkinRuntime;
+    var scriptPath: string;
+    var stagePaths: Array<string>;
+    var stageIndex: int;
+    var stage: JsonValue;
+    var warned: Array<string>;
+
+    constructor(rt: MunchkinRuntime, scriptPath: string) {
+        this.rt = rt;
+        this.scriptPath = scriptPath;
+        this.stagePaths = [];
+        this.stageIndex = 0;
+        this.stage = JsonValue();
+        this.warned = [];
+    }
+
+    // data/game.json を読む。GH_STAGE=<番号> で始めるステージを変えられる（開発用）
+    func loadGame(path: string) -> int {
+        let root: JsonValue? = json_parse_file(path);
+        if (root == null) { return 0; }
+        let stages: JsonValue? = root.get("stages");
+        if (stages == null) {
+            let fmt: string = "%s: \"stages\" is missing\n";
+            printf(fmt, path);
+            return 0;
+        }
+        this.stagePaths = [];
+        var i: int = 0;
+        while (i < stages.items.length) {
+            let item: JsonValue = stages.items[i];
+            this.stagePaths.push(item.str);
+            i = i + 1;
+        }
+        if (this.stagePaths.length == 0) { return 0; }
+        let envName: string = "GH_STAGE";
+        let env: pointer = getenv(envName);
+        if (env != pointer.null) {
+            var n: int = atoi(env);
+            if (n < 0) { n = 0; }
+            if (n >= this.stagePaths.length) { n = this.stagePaths.length - 1; }
+            this.stageIndex = n;
+        }
+        return 1;
+    }
+
+    func stageCount() -> int {
+        return this.stagePaths.length;
+    }
+
+    func hasNextStage() -> int {
+        if (this.stageIndex + 1 < this.stagePaths.length) { return 1; }
+        return 0;
+    }
+
+    // ステージ index を読み、スクリプトを読み直して、マシンのインスタンスを作る
+    func loadStage(index: int) -> int {
+        this.stageIndex = index;
+        let path: string = this.stagePaths[index];
+        let st: JsonValue? = json_parse_file(path);
+        if (st == null) { return 0; }
+        this.stage = st;
+        this.warned = [];
+
+        let ok: int = this.rt.load(this.scriptPath);
+        if (ok != 1) { return 0; }
+
+        let start: string = jstr(st, "start", "");
+        var ids: string = "";
+        var count: int = 0;
+        let machines: JsonValue? = st.get("machines");
+        if (machines != null) {
+            let bp: MunchkinBlueprintDef = MunchkinBlueprintDef(2, "machine");
+            var i: int = 0;
+            while (i < machines.items.length) {
+                var m: JsonValue = machines.items[i];
+                let id: string = jstr(m, "id", "");
+                this.createMachine(m, id, start, bp);
+                if (count > 0) {
+                    ids = cat3(ids, ",", id);
+                } else {
+                    ids = id;
+                }
+                count = count + 1;
+                i = i + 1;
+            }
+        }
+
+        let g: MunchkinInstance? = this.rt.findInstance("game");
+        if (g == null) {
+            let fmt: string = "%s: scenario game is missing\n";
+            printf(fmt, this.scriptPath);
+            return 0;
+        }
+        mck_set_str(g, "cur", start);
+        mck_set_str(g, "machine_ids", ids);
+        mck_set_int(g, "machine_count", count);
+        var steps: int = 0;
+        let stepsV: JsonValue? = st.get("steps");
+        if (stepsV != null) { steps = stepsV.items.length; }
+        var tut: int = 0;
+        if (steps > 0) { tut = 1; }
+        mck_set_int(g, "tutorial", tut);
+        mck_set_int(g, "step_count", steps);
+        return 1;
+    }
+
+    func createMachine(m: JsonValue, id: string, start: string, bp: MunchkinBlueprintDef) {
+        var inst: MunchkinInstance = MunchkinInstance(id, bp, null);
+        let r: MunchkinRuntime = this.rt;
+        r.instances.push(inst);
+
+        mck_set_str(inst, "ip", jstr(m, "ip", ""));
+        mck_set_str(inst, "name", jstr(m, "name", id));
+        mck_set_str(inst, "user", jstr(m, "user", "root"));
+        mck_set_str(inst, "password", jstr(m, "password", ""));
+        mck_set_int(inst, "level", jint(m, "level", 1));
+        mck_set_str(inst, "links", jcsv(m, "links"));
+        mck_set_int(inst, "hidden", jbool(m, "hidden"));
+        mck_set_str(inst, "login_message", jstr(m, "login_message", ""));
+
+        // ports: [{"port": 22, "service": "ssh"}] -> "22/ssh" と "22"
+        var shown: string = "";
+        var nums: string = "";
+        let ports: JsonValue? = m.get("ports");
+        if (ports != null) {
+            var p: int = 0;
+            while (p < ports.items.length) {
+                let po: JsonValue = ports.items[p];
+                let num: string = jstr(po, "port", "");
+                let svc: string = jstr(po, "service", "");
+                let one: string = cat3(num, "/", svc);
+                if (p > 0) {
+                    shown = cat3(shown, " ", one);
+                    nums = cat3(nums, ",", num);
+                } else {
+                    shown = one;
+                    nums = num;
+                }
+                p = p + 1;
+            }
+        }
+        mck_set_str(inst, "ports", shown);
+        mck_set_str(inst, "portnums", nums);
+
+        // files: [{"name": ..., "text": ...}] -> files = "a,b" と file0, file1...
+        var names: string = "";
+        let files: JsonValue? = m.get("files");
+        if (files != null) {
+            var f: int = 0;
+            while (f < files.items.length) {
+                let fo: JsonValue = files.items[f];
+                let fname: string = jstr(fo, "name", "");
+                if (f > 0) {
+                    names = cat3(names, ",", fname);
+                } else {
+                    names = fname;
+                }
+                let key: string = cat2("file", int_to_str(f));
+                mck_set_str(inst, key, jstr(fo, "text", ""));
+                f = f + 1;
+            }
+        }
+        mck_set_str(inst, "files", names);
+
+        // 状態。スタート地点は最初から自分のもの
+        var mine: int = 0;
+        if (id == start) { mine = 1; }
+        var disc: int = jbool(m, "discovered");
+        var owned: int = jbool(m, "owned");
+        if (mine == 1) {
+            disc = 1;
+            owned = 1;
+        }
+        mck_set_int(inst, "discovered", disc);
+        mck_set_int(inst, "owned", owned);
+        mck_set_int(inst, "access", owned);
+        mck_set_int(inst, "logs_cleared", mine);
+        mck_set_int(inst, "cracked", 0);
+        mck_set_int(inst, "probed", 0);
+        mck_set_int(inst, "scanned", 0);
+        mck_set_str(inst, "read_files", "");
+
+        // ハッキング完了条件が無ければ「ログインできたら完了」
+        if (m.get("hack") == null) {
+            var cond: JsonValue = JsonValue();
+            cond.kind = 5;
+            cond.keys.push("type");
+            var t: JsonValue = JsonValue();
+            t.kind = 3;
+            t.str = "login";
+            cond.items.push(t);
+            var list: JsonValue = JsonValue();
+            list.kind = 4;
+            list.items.push(cond);
+            m.keys.push("hack");
+            m.items.push(list);
+        }
+    }
+
+    // ---- 条件 ----
+
+    func varInt(id: string, key: string) -> int {
+        let inst: MunchkinInstance? = this.rt.findInstance(id);
+        if (inst == null) { return 0; }
+        let v: MunchkinValue? = inst.getVar(key);
+        if (v == null) { return 0; }
+        return v.asInt();
+    }
+
+    func varStr(id: string, key: string) -> string {
+        let inst: MunchkinInstance? = this.rt.findInstance(id);
+        if (inst == null) { return ""; }
+        let v: MunchkinValue? = inst.getVar(key);
+        if (v == null) { return ""; }
+        let s: string = v.asString();
+        return s;
+    }
+
+    func warnOnce(msg: string) {
+        var i: int = 0;
+        while (i < this.warned.length) {
+            if (this.warned[i] == msg) { return 0; }
+            i = i + 1;
+        }
+        this.warned.push(msg);
+        let fmt: string = "stage data: %s\n";
+        printf(fmt, msg);
+    }
+
+    func condMachine(c: JsonValue, subj: string) -> string {
+        let s: string = jstr(c, "machine", subj);
+        return s;
+    }
+
+    func evalCond(c: JsonValue, subj: string) -> int {
+        if (c.kind == 4) {
+            var i: int = 0;
+            while (i < c.items.length) {
+                if (this.evalCond(c.items[i], subj) == 0) { return 0; }
+                i = i + 1;
+            }
+            return 1;
+        }
+        if (c.kind != 5) { return 0; }
+        let t: string = jstr(c, "type", "");
+        let id: string = this.condMachine(c, subj);
+
+        if (t == "all") {
+            let of: JsonValue? = c.get("of");
+            if (of == null) { return 0; }
+            return this.evalCond(of, id);
+        }
+        if (t == "any") {
+            let of2: JsonValue? = c.get("of");
+            if (of2 == null) { return 0; }
+            var k: int = 0;
+            while (k < of2.items.length) {
+                if (this.evalCond(of2.items[k], id) == 1) { return 1; }
+                k = k + 1;
+            }
+            return 0;
+        }
+        if (t == "login") { return this.varInt(id, "access"); }
+        if (t == "crack") { return this.varInt(id, "cracked"); }
+        if (t == "probe") { return this.varInt(id, "probed"); }
+        if (t == "scan") { return this.varInt(id, "scanned"); }
+        if (t == "rm_logs") { return this.varInt(id, "logs_cleared"); }
+        if (t == "discovered") { return this.varInt(id, "discovered"); }
+        if (t == "hacked") { return this.varInt(id, "owned"); }
+        if (t == "read") {
+            let want: string = jstr(c, "file", "");
+            let read: string = this.varStr(id, "read_files");
+            let n: int = list_size(read);
+            var j: int = 0;
+            while (j < n) {
+                let item: string = list_item_at(read, j);
+                if (item == want) { return 1; }
+                j = j + 1;
+            }
+            return 0;
+        }
+        if (t == "command") {
+            let want2: string = jstr(c, "name", "");
+            let last: string = this.varStr("game", "last_cmd");
+            if (last == want2) { return 1; }
+            return 0;
+        }
+        let msg: string = cat2("unknown condition type: ", t);
+        this.warnOnce(msg);
+        return 0;
+    }
+
+    // status に出す説明。"label" があればそれを使う
+    func condLabel(c: JsonValue, subj: string) -> string {
+        let given: string = jstr(c, "label", "");
+        if (strlen(given) > 0) { return given; }
+        let t: string = jstr(c, "type", "");
+        let id: string = this.condMachine(c, subj);
+        if (t == "login") { return "log in"; }
+        if (t == "read") {
+            let f: string = jstr(c, "file", "");
+            let s: string = cat2("read ", f);
+            return s;
+        }
+        if (t == "rm_logs") { return "erase the logs (rm logs)"; }
+        if (t == "crack") { return "crack its password"; }
+        if (t == "probe") { return "probe it"; }
+        if (t == "scan") { return "scan from it"; }
+        if (t == "discovered") {
+            let nm: string = this.varStr(id, "name");
+            let s2: string = cat2("find ", nm);
+            return s2;
+        }
+        if (t == "hacked") {
+            let nm2: string = this.varStr(id, "name");
+            let s3: string = cat2("fully hack ", nm2);
+            return s3;
+        }
+        if (t == "command") {
+            let cmd: string = jstr(c, "name", "");
+            let s4: string = cat2("run ", cmd);
+            return s4;
+        }
+        if (t == "any") { return "one of several ways"; }
+        return t;
+    }
+
+    func reportLine(c: JsonValue, subj: string) -> string {
+        var mark: string = "  [ ] ";
+        if (this.evalCond(c, subj) == 1) { mark = "  [x] "; }
+        let label: string = this.condLabel(c, subj);
+        let line: string = cat2(mark, label);
+        return line;
+    }
+
+    func checkPath(path: string, subj: string) -> int {
+        let c: JsonValue? = json_path(this.stage, path);
+        if (c == null) { return 0; }
+        return this.evalCond(c, subj);
+    }
+
+    func reportPath(path: string, subj: string) -> string {
+        let c: JsonValue? = json_path(this.stage, path);
+        if (c == null) { return ""; }
+        if (c.kind != 4) {
+            let one: string = this.reportLine(c, subj);
+            return one;
+        }
+        var out: string = "";
+        var i: int = 0;
+        while (i < c.items.length) {
+            let line: string = this.reportLine(c.items[i], subj);
+            if (i > 0) {
+                out = cat3(out, "\n", line);
+            } else {
+                out = line;
+            }
+            i = i + 1;
+        }
+        return out;
+    }
+}
+
+// ---- スクリプトから呼ぶ関数 ----
+
+class FnData : MunchkinFunction {
+    var data: StageData;
+    constructor(d: StageData) { this.data = d; }
+    override func call(args: Array<MunchkinValue>, caller: MunchkinInstance?) -> MunchkinValue {
+        let path: string = mck_arg_str(args, 0);
+        var out: MunchkinValue = MunchkinValue();
+        let v: JsonValue? = json_path(this.data.stage, path);
+        if (v == null) {
+            out.setString("");
+            return out;
+        }
+        if (v.kind == 2) {
+            var n: int = v.num;
+            var back: double = n;
+            if (back == v.num) {
+                out.setInt(n);
+            } else {
+                out.setFloat(v.num);
+            }
+            return out;
+        }
+        if (v.kind == 1) {
+            out.setInt(v.isTrue());
+            return out;
+        }
+        out.setString(v.str);
+        return out;
+    }
+}
+
+class FnDataCount : MunchkinFunction {
+    var data: StageData;
+    constructor(d: StageData) { this.data = d; }
+    override func call(args: Array<MunchkinValue>, caller: MunchkinInstance?) -> MunchkinValue {
+        let path: string = mck_arg_str(args, 0);
+        let v: JsonValue? = json_path(this.data.stage, path);
+        var n: int = 0;
+        if (v != null) { n = v.count(); }
+        return mck_int_value(n);
+    }
+}
+
+class FnCheck : MunchkinFunction {
+    var data: StageData;
+    constructor(d: StageData) { this.data = d; }
+    override func call(args: Array<MunchkinValue>, caller: MunchkinInstance?) -> MunchkinValue {
+        let path: string = mck_arg_str(args, 0);
+        let subj: string = mck_arg_str(args, 1);
+        return mck_int_value(this.data.checkPath(path, subj));
+    }
+}
+
+class FnReport : MunchkinFunction {
+    var data: StageData;
+    constructor(d: StageData) { this.data = d; }
+    override func call(args: Array<MunchkinValue>, caller: MunchkinInstance?) -> MunchkinValue {
+        let path: string = mck_arg_str(args, 0);
+        let subj: string = mck_arg_str(args, 1);
+        let text: string = this.data.reportPath(path, subj);
+        return mck_str_value(text);
+    }
+}
+
+func register_stage_functions(rt: MunchkinRuntime, data: StageData) {
+    rt.registerFunction("data", FnData(data));
+    rt.registerFunction("data_count", FnDataCount(data));
+    rt.registerFunction("check", FnCheck(data));
+    rt.registerFunction("report", FnReport(data));
+}

@@ -1,270 +1,64 @@
 // ============================================================================
-// glinda-hack — game logic and stage 1, written in Munchkin
+// glinda-hack — game logic, written in Munchkin
 //
-// The Dorothy host (src/) only draws the terminal, network map, trace gauge and
-// CRT effect, and edits the input line. Everything the game decides lives here.
+// Stage data (machines, LANs, hack conditions, clear goal, tutorial steps) lives
+// in data/*.json. The Dorothy host reads the JSON and creates one instance per
+// machine (named by its "id") before `on start` runs. This script only holds rules.
 //
 // Host -> script: on command(line)  each line the player enters
-// Script -> host: term_print / term_clear, plus the game.* variables below
-//                 (state, prompt, trace, busy, job_label, job_progress, cur)
+//                 game.cur / machine_ids / machine_count / tutorial / step_count
+// Script -> host: term_print / term_note / term_clear, plus the game.* variables
+//                 below (state, prompt, trace, busy, job_label, job_progress, cur)
+//                 state "next" asks the host to load the next stage (skip)
 // Host helpers:   get / set / call / word / rest / unquote / pad / len /
 //                 list_count / list_item / list_has / list_drop_last
+//                 data / data_count / check / report   (stage JSON, see src/stage_data.dorothy)
+//
+// Variables on each machine instance (set by the host from the JSON):
+//   ip name user password level ports portnums links hidden login_message
+//   files file0 file1 ...
+//   discovered owned(= fully hacked) access(= logged in once) logs_cleared
+//   cracked probed scanned read_files     <- facts that hack conditions look at
 //
 // Notes on Munchkin:
-//   - Strings cannot contain double quotes. Write newlines directly inside the string.
 //   - An undefined name evaluates to its own name as a string, so watch for typos.
 //   - There are no functions. Use on <name>(arg) handlers and call("<name>", arg) instead;
 //     results come back through game.* variables.
 // ============================================================================
 
-// ---------------------------------------------------------------------------
-// Stage 1: steal Project ORPHEUS from Kurogane Denshi
-//
-//   m0 192.168.11.3   your PC-98 (memo.txt)
-//    └ m1 192.168.11.8   NIGHT OWL BBS (Lv1)  board.txt
-//       ├ m2 192.168.11.21  FM-TOWNS (Lv1, dead end)  diary.txt: founded 1987
-//       └ m3 172.16.0.1     KUROGANE-GW (Lv2)  routes.txt
-//          ├ m4 10.0.0.5    MX-SERVER (Lv2)  inbox.txt: <codename>-<year>
-//          └ m5 10.0.0.7    DEV-WS (Lv1)  todo.txt: ORPHEUS
-//             └ m6 10.0.0.99  MAINFRAME (Lv3, hidden)  orpheus.dat
-//
-// Network map (drawn by the host under the terminal):
-//   kind  "pc" = dot, "router" = diamond
-//   lan   which LAN box the machine sits in ("" = outside any LAN)
-//   mx/my position inside the map area (640 x 158, origin at the top left)
-//   Lines follow `links`. A line runs vertically from the upper machine,
-//   then horizontally to the lower one.
-// ---------------------------------------------------------------------------
-
-// LANs: a dashed box with a label, shown once any machine inside is discovered
-entity lan0 {
-    var label: string = "HOME LAN 192.168.11.0/24";
-    var x: int = 48;
-    var y: int = 6;
-    var w: int = 204;
-    var h: int = 146;
-}
-
-entity lan1 {
-    var label: string = "KUROGANE LAN 10.0.0.0/24";
-    var x: int = 388;
-    var y: int = 6;
-    var w: int = 204;
-    var h: int = 146;
-}
-
-entity m0 {
-    var ip: string = "192.168.11.3";
-    var name: string = "NEC_PC-1998";
-    var user: string = "tomoya";
-    var password: string = "";
-    var level: int = 1;
-    var ports: string = "";
-    var portnums: string = "";
-    var links: string = "m1";
-    var kind: string = "pc";
-    var lan: string = "lan0";
-    var mx: int = 90;
-    var my: int = 50;
-    var hidden: int = 0;
-    var target: int = 0;
-    var discovered: int = 1;
-    var owned: int = 1;
-    var logs_cleared: int = 1;
-    var files: string = "memo.txt";
-    var file0: string = "From: an old friend
-Kurogane Denshi hides 'Project ORPHEUS' on its
-mainframe. Their network is reachable through the
-BBS host on our LAN. Start with: scan
-Every move raises TRACE. On hosts you own,
-'rm logs' erases your traces (-15%, once each).";
-}
-
-entity m1 {
-    var ip: string = "192.168.11.8";
-    var name: string = "PC-9821";
-    var user: string = "guest";
-    var password: string = "nightowl";
-    var level: int = 1;
-    var ports: string = "23/telnet";
-    var portnums: string = "23";
-    var links: string = "m0,m2,m3";
-    var kind: string = "pc";
-    var lan: string = "lan0";
-    var mx: int = 210;
-    var my: int = 50;
-    var hidden: int = 0;
-    var target: int = 0;
-    var discovered: int = 0;
-    var owned: int = 0;
-    var logs_cleared: int = 0;
-    var files: string = "board.txt";
-    var file0: string = "[NIGHT OWL BBS]
-#102 hiro: my FM-TOWNS is on this LAN now
-#103 anon: hiro, your password is just your
-     machine name in lower case. change it!!
-#104 sysop: the Kurogane gateway is 172.16.0.1.
-     don't poke it. they log everything.";
-}
-
-entity m2 {
-    var ip: string = "192.168.11.21";
-    var name: string = "FM-TOWNS";
-    var user: string = "hiro";
-    var password: string = "fm-towns";
-    var level: int = 1;
-    var ports: string = "21/ftp";
-    var portnums: string = "21";
-    var links: string = "m1";
-    var kind: string = "pc";
-    var lan: string = "lan0";
-    var mx: int = 130;
-    var my: int = 118;
-    var hidden: int = 0;
-    var target: int = 0;
-    var discovered: int = 0;
-    var owned: int = 0;
-    var logs_cleared: int = 0;
-    var files: string = "diary.txt";
-    var file0: string = "Mar 3: quit Kurogane Denshi today. Founded in
-1987 and nothing has changed since. Same old
-founding-year poster in every meeting room.
-Mar 9: Kenji still works on that secret thing
-at the dev lab. Good luck, Kenji.";
-}
-
-entity m3 {
-    var ip: string = "172.16.0.1";
-    var name: string = "KUROGANE-GW";
-    var user: string = "sysop";
-    var password: string = "gate2000";
-    var level: int = 2;
-    var ports: string = "22/ssh";
-    var portnums: string = "22";
-    var links: string = "m1,m4,m5";
-    var kind: string = "router";
-    var lan: string = "";
-    var mx: int = 320;
-    var my: int = 50;
-    var hidden: int = 0;
-    var target: int = 0;
-    var discovered: int = 0;
-    var owned: int = 0;
-    var logs_cleared: int = 0;
-    var files: string = "routes.txt";
-    var file0: string = "internal routes
-  10.0.0.5    mail server
-  10.0.0.7    dev workstation (kenji)
-  10.0.0.99   mainframe. does not answer scans.
-              reachable from the dev workstation.";
-}
-
-entity m4 {
-    var ip: string = "10.0.0.5";
-    var name: string = "MX-SERVER";
-    var user: string = "postmaster";
-    var password: string = "mx2000";
-    var level: int = 2;
-    var ports: string = "22/ssh 25/smtp";
-    var portnums: string = "22,25";
-    var links: string = "m3";
-    var kind: string = "pc";
-    var lan: string = "lan1";
-    var mx: int = 450;
-    var my: int = 50;
-    var hidden: int = 0;
-    var target: int = 0;
-    var discovered: int = 0;
-    var owned: int = 0;
-    var logs_cleared: int = 0;
-    var files: string = "inbox.txt";
-    var file0: string = "From: admin@kurogane
-To: all-staff
-Subject: mainframe root password policy
-Root passwords are now <codename>-<the year
-we were founded>, all lower case.
-Example: apollo-1999";
-}
-
-entity m5 {
-    var ip: string = "10.0.0.7";
-    var name: string = "DEV-WS";
-    var user: string = "kenji";
-    var password: string = "kenji77";
-    var level: int = 1;
-    var ports: string = "22/ssh";
-    var portnums: string = "22";
-    var links: string = "m3,m6";
-    var kind: string = "pc";
-    var lan: string = "lan1";
-    var mx: int = 450;
-    var my: int = 118;
-    var hidden: int = 0;
-    var target: int = 0;
-    var discovered: int = 0;
-    var owned: int = 0;
-    var logs_cleared: int = 0;
-    var files: string = "todo.txt";
-    var file0: string = "TODO
-- finish the ORPHEUS loader before review
-- ask admin why the mainframe rejects my pw
-- ORPHEUS is a codename. never write it down
-  (oops)";
-}
-
-entity m6 {
-    var ip: string = "10.0.0.99";
-    var name: string = "MAINFRAME";
-    var user: string = "root";
-    var password: string = "orpheus-1987";
-    var level: int = 3;
-    var ports: string = "22/ssh";
-    var portnums: string = "22";
-    var links: string = "m5";
-    var kind: string = "pc";
-    var lan: string = "lan1";
-    var mx: int = 550;
-    var my: int = 118;
-    var hidden: int = 1;
-    var target: int = 1;
-    var goal: string = "orpheus.dat";
-    var discovered: int = 0;
-    var owned: int = 0;
-    var logs_cleared: int = 0;
-    var files: string = "orpheus.dat";
-    var file0: string = "PROJECT ORPHEUS  -  CLASSIFIED
-  a mind uploaded into a terminal never sleeps.
-  ...downloading 640KB ... done.";
-}
-
-// ---------------------------------------------------------------------------
-// Game progression
-// ---------------------------------------------------------------------------
-
 scenario game {
-    var machine_count: int = 7;
-    var lan_count: int = 2;
-    var cur: string = "m0";          // current machine
+    var machine_count: int = 0;
+    var machine_ids: string = "";    // "m0,m1,..."
+    var cur: string = "";            // current machine
     var history: string = "";        // where logout returns to ("m0,m1")
     var trace: float = 0.0;          // trace gauge (%)
-    var state: string = "boot";      // boot / play / clear / over
+    var state: string = "boot";      // boot / play / clear / over / next
     var prompt: string = "";
     var busy: int = 0;               // 1 while a crack is running
     var job_label: string = "";
     var job_progress: int = 0;       // 0-100
     var found: string = "";          // result of find_ip
     var target: string = "";         // result of resolve
+    var last_cmd: string = "";       // first word of the last command (for tutorial steps)
+    var tutorial: int = 0;           // 1 when the stage has tutorial steps
+    var step: int = 0;               // current tutorial step
+    var step_count: int = 0;
 
-    // Boot sequence
+    // Boot sequence: the stage's "intro" lines
     on start {
-        @wait 0.5;
-        term_print("Booting system...");
-        @wait 1.0;
-        term_print("Login: NEC_PC-1998");
-        @wait 0.6;
-        term_print("You have mail. type: cat memo.txt  (help: help)");
+        var n: int = data_count("intro");
+        var i: int = 0;
+        while (i < n) {
+            var w: float = data("intro." + i + ".wait");
+            @wait w;
+            term_print(data("intro." + i + ".text"));
+            i += 1;
+        }
         call("update_prompt", 0);
         game.state = "play";
+        if (game.tutorial == 1) {
+            call("show_step", 0);
+        }
     }
 
     // --- subroutines ---------------------------------------------------------
@@ -274,7 +68,6 @@ scenario game {
     }
 
     // Changes to TRACE always go through here. Hitting 100% means game over.
-    // (Writing this as when(...) would re-evaluate the condition every frame and keep allocating memory, so it lives here.)
     on add_trace(amount) {
         game.trace += amount;
         if (game.trace < 0.0) {
@@ -294,11 +87,20 @@ scenario game {
         var i: int = 0;
         game.found = "";
         while (i < game.machine_count) {
-            var id: string = "m" + i;
+            var id: string = list_item(game.machine_ids, i);
             if (get(id + ".ip") == ip) {
                 game.found = id;
             }
             i += 1;
+        }
+    }
+
+    // You can only reach out from a machine you fully hacked. Sets game.found to "ok" or ""
+    on need_control(cmd) {
+        game.found = "ok";
+        if (get(game.cur + ".owned") == 0) {
+            game.found = "";
+            term_print(cmd + ": take full control of this machine first (type: status)");
         }
     }
 
@@ -308,22 +110,66 @@ scenario game {
         var cmd: string = word(req, 0);
         var ip: string = word(req, 1);
         game.target = "";
-        call("find_ip", ip);
-        if (game.found == "") {
-            term_print(cmd + ": " + ip + ": no route to host");
-        } else {
-            var id: string = game.found;
-            if (list_has(get(game.cur + ".links"), id) == 0) {
-                if (get(id + ".discovered") == 1) {
-                    term_print(cmd + ": " + ip + ": not linked to this machine");
-                } else {
-                    term_print(cmd + ": " + ip + ": no route to host");
-                }
+        call("need_control", cmd);
+        if (game.found == "ok") {
+            call("find_ip", ip);
+            if (game.found == "") {
+                term_print(cmd + ": " + ip + ": no route to host");
             } else {
-                set(id + ".discovered", 1);
-                game.target = id;
+                var id: string = game.found;
+                if (list_has(get(game.cur + ".links"), id) == 0) {
+                    if (get(id + ".discovered") == 1) {
+                        term_print(cmd + ": " + ip + ": not linked to this machine");
+                    } else {
+                        term_print(cmd + ": " + ip + ": no route to host");
+                    }
+                } else {
+                    set(id + ".discovered", 1);
+                    game.target = id;
+                }
             }
         }
+    }
+
+    // After every action: check each machine's hack conditions (machines.<id>.hack),
+    // move the tutorial forward, then check the stage goal
+    on after_action(unused) {
+        if (game.state == "play") {
+            var i: int = 0;
+            while (i < game.machine_count) {
+                var id: string = list_item(game.machine_ids, i);
+                if (get(id + ".owned") == 0 && get(id + ".discovered") == 1) {
+                    if (check("machines." + id + ".hack", id) == 1) {
+                        set(id + ".owned", 1);
+                        term_print("*** " + get(id + ".name") + " HACKED ***");
+                    }
+                }
+                i += 1;
+            }
+            if (game.tutorial == 1) {
+                var going: int = 1;
+                while (going == 1 && game.step < game.step_count) {
+                    if (check("steps." + game.step + ".until", game.cur) == 1) {
+                        game.step += 1;
+                        if (game.step < game.step_count) {
+                            call("show_step", 0);
+                        }
+                    } else {
+                        going = 0;
+                    }
+                }
+            }
+            if (check("goal", game.cur) == 1) {
+                game.state = "clear";
+                term_print("");
+                term_print(data("clear.message"));
+            }
+        }
+    }
+
+    on show_step(unused) {
+        term_note("[TRAINING " + (game.step + 1) + "/" + game.step_count + "]");
+        term_note(data("steps." + game.step + ".text"));
     }
 
     // --- command dispatch ----------------------------------------------------
@@ -333,6 +179,7 @@ scenario game {
         if (game.state != "play") {
             cmd = "";
         }
+        game.last_cmd = cmd;
         if (cmd == "") {
             cmd = "";
         } else if (cmd == "scan") {
@@ -351,6 +198,8 @@ scenario game {
             call("cmd_cat", line);
         } else if (cmd == "rm") {
             call("cmd_rm", line);
+        } else if (cmd == "status") {
+            call("cmd_status", line);
         } else if (cmd == "echo") {
             term_print(unquote(rest(line, 1)));
         } else if (cmd == "clear") {
@@ -360,46 +209,60 @@ scenario game {
             term_print("  scan                   find machines linked to this one");
             term_print("  probe <ip>             show security level and open ports");
             term_print("  crack <ip> <port>      crack the password (takes time)");
-            term_print("  login <ip> [password]  take over a machine");
+            term_print("  login <ip> [password]  log in to a machine");
             term_print("  logout                 back to the previous machine");
+            term_print("  status                 what it takes to fully hack this machine");
             term_print("  ls / cat <file>        list / read files on this machine");
             term_print("  rm logs                erase your traces here (-15% TRACE)");
             term_print("  echo <text> / clear / help");
+            if (game.tutorial == 1) {
+                term_print("  hint / skip            show the training step again / skip training");
+            }
             term_print("every scan, probe, crack and failed login raises TRACE.");
+        } else if (cmd == "hint" && game.tutorial == 1) {
+            call("show_step", 0);
+        } else if (cmd == "skip" && game.tutorial == 1) {
+            term_clear();
+            game.state = "next";
         } else {
             term_print(cmd + ": command not found");
         }
+        call("after_action", 0);
     }
 
     // scan: list machines linked to the current one (+2%)
     on cmd_scan(line) {
-        var links: string = get(game.cur + ".links");
-        var n: int = list_count(links);
-        var i: int = 0;
-        var shown: int = 0;
-        term_print("Scanning from " + get(game.cur + ".ip") + " ...");
-        call("add_trace", 2);
-        while (i < n) {
-            var id: string = list_item(links, i);
-            var listed: int = 1;
-            if (get(id + ".hidden") == 1 && get(id + ".discovered") == 0) {
-                listed = 0;
-            }
-            if (listed == 1) {
-                var tag: string = "";
-                if (get(id + ".discovered") == 0) {
-                    tag = "  (new)";
-                } else if (get(id + ".owned") == 1) {
-                    tag = "  (owned)";
+        call("need_control", "scan");
+        if (game.found == "ok") {
+            var links: string = get(game.cur + ".links");
+            var n: int = list_count(links);
+            var i: int = 0;
+            var shown: int = 0;
+            term_print("Scanning from " + get(game.cur + ".ip") + " ...");
+            call("add_trace", 2);
+            set(game.cur + ".scanned", 1);
+            while (i < n) {
+                var id: string = list_item(links, i);
+                var listed: int = 1;
+                if (get(id + ".hidden") == 1 && get(id + ".discovered") == 0) {
+                    listed = 0;
                 }
-                term_print("  " + pad(get(id + ".ip"), 16) + get(id + ".name") + tag);
-                set(id + ".discovered", 1);
-                shown += 1;
+                if (listed == 1) {
+                    var tag: string = "";
+                    if (get(id + ".discovered") == 0) {
+                        tag = "  (new)";
+                    } else if (get(id + ".owned") == 1) {
+                        tag = "  (hacked)";
+                    }
+                    term_print("  " + pad(get(id + ".ip"), 16) + get(id + ".name") + tag);
+                    set(id + ".discovered", 1);
+                    shown += 1;
+                }
+                i += 1;
             }
-            i += 1;
-        }
-        if (shown == 0) {
-            term_print("  no hosts found");
+            if (shown == 0) {
+                term_print("  no hosts found");
+            }
         }
     }
 
@@ -413,6 +276,7 @@ scenario game {
             if (game.target != "") {
                 var id: string = game.target;
                 call("add_trace", 3);
+                set(id + ".probed", 1);
                 term_print(get(id + ".name") + " (" + ip + ")");
                 term_print("  security level: " + get(id + ".level"));
                 term_print("  open ports: " + get(id + ".ports"));
@@ -433,8 +297,8 @@ scenario game {
             call("resolve", "crack " + ip);
             if (game.target != "") {
                 var id: string = game.target;
-                if (get(id + ".owned") == 1) {
-                    term_print("crack: " + ip + ": already owned");
+                if (get(id + ".access") == 1) {
+                    term_print("crack: " + ip + ": you already have access");
                 } else if (list_has(get(id + ".portnums"), port) == 0) {
                     term_print("crack: " + ip + ": port " + port + " is closed");
                 } else if (get(id + ".level") >= 3) {
@@ -449,8 +313,7 @@ scenario game {
                     game.busy = 1;
                     game.job_label = "cracking " + ip + ":" + port;
                     game.job_progress = 0;
-                    // Raise TRACE every 10 frames. Every call() creates a fiber that
-                    // Munchkin never discards, so we avoid calling it every frame.
+                    // Raise TRACE every 10 frames rather than every frame.
                     var f: int = 0;
                     while (f < frames && game.state == "play") {
                         @wait 0.016;
@@ -462,15 +325,17 @@ scenario game {
                     }
                     game.busy = 0;
                     if (game.state == "play") {
+                        set(id + ".cracked", 1);
                         term_print(game.job_label + " ... done");
                         term_print("  password found: " + get(id + ".password"));
+                        call("after_action", 0);
                     }
                 }
             }
         }
     }
 
-    // login <ip> [password]: take over a machine (+10% on failure)
+    // login <ip> [password]: log in to a machine (+10% on failure)
     on cmd_login(line) {
         var ip: string = word(line, 1);
         var pass: string = word(line, 2);
@@ -483,7 +348,7 @@ scenario game {
             if (game.target != "") {
                 var id: string = game.target;
                 var ok: int = 1;
-                if (get(id + ".owned") == 0 && len(get(id + ".password")) > 0) {
+                if (get(id + ".access") == 0 && len(get(id + ".password")) > 0) {
                     if (pass != get(id + ".password")) {
                         ok = 0;
                     }
@@ -494,7 +359,7 @@ scenario game {
                 } else {
                     term_print("Connecting to " + ip + " ...");
                     term_print("Login: " + get(id + ".name"));
-                    set(id + ".owned", 1);
+                    set(id + ".access", 1);
                     if (game.history == "") {
                         game.history = game.cur;
                     } else {
@@ -502,8 +367,8 @@ scenario game {
                     }
                     game.cur = id;
                     call("update_prompt", 0);
-                    if (get(id + ".target") == 1) {
-                        term_print("This is it. find the data with ls.");
+                    if (len(get(id + ".login_message")) > 0) {
+                        term_print(get(id + ".login_message"));
                     }
                 }
             }
@@ -520,6 +385,20 @@ scenario game {
             term_print("Connection closed. Back to " + get(game.cur + ".ip"));
             call("update_prompt", 0);
         }
+    }
+
+    // status: this machine's hack conditions, and the stage goal
+    on cmd_status(line) {
+        var id: string = game.cur;
+        term_print(get(id + ".name") + " (" + get(id + ".ip") + ")");
+        if (get(id + ".owned") == 1) {
+            term_print("  under your full control");
+        } else {
+            term_print("  to take full control:");
+            term_print(report("machines." + id + ".hack", id));
+        }
+        term_print("mission:");
+        term_print(report("goal", id));
     }
 
     // ls: files on the current machine (logs/ too if your traces remain)
@@ -541,7 +420,7 @@ scenario game {
         }
     }
 
-    // cat <file>: read a file. Reading the target file on the final server clears the game
+    // cat <file>: read a file (remembered in read_files for hack conditions)
     on cmd_cat(line) {
         var fname: string = word(line, 1);
         if (fname == "") {
@@ -563,10 +442,13 @@ scenario game {
                 term_print("cat: " + fname + ": no such file");
             } else {
                 term_print(get(game.cur + ".file" + idx));
-                if (get(game.cur + ".target") == 1 && fname == get(game.cur + ".goal")) {
-                    game.state = "clear";
-                    term_print("");
-                    term_print("*** PROJECT ORPHEUS DOWNLOADED ***");
+                var read: string = get(game.cur + ".read_files");
+                if (list_has(read, fname) == 0) {
+                    if (read == "") {
+                        set(game.cur + ".read_files", fname);
+                    } else {
+                        set(game.cur + ".read_files", read + "," + fname);
+                    }
                 }
             }
         }

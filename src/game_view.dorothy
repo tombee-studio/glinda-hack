@@ -1,14 +1,12 @@
-// Munchkin スクリプト（scripts/game.mck）の状態を、描画用に Dorothy 側へ写す。
+// Munchkin スクリプト（scripts/game.mck）とステージの JSON（data/*.json）の状態を、描画用に Dorothy 側へ写す。
 // ホストはゲームの判断をせず、ここで読んだ値を表示するだけ。
 //
-// 注意: rt.getPathValue("game.trace") はパスを分解するたびに小さな文字列を確保して解放しない
-// （毎フレーム呼ぶと 1 分で数十 MB 増える）。ここではインスタンスの変数を直接読み、文字列を作らない。
-
-func game_state_play() -> string { return "play"; }
+// 注意: 毎フレーム読む値はインスタンスの変数を直接読み、文字列を作らない（Dorothy の文字列は解放されない）。
+import "stage_data.dorothy";
 
 class GameView : Component {
     var rt: MunchkinRuntime;
-    var scriptPath: string;
+    var data: StageData;
     var frame: int;
 
     // game.* の写し（毎フレーム）
@@ -20,6 +18,9 @@ class GameView : Component {
     var jobProgress: int;
     var cur: string;
 
+    // ステージの固定値
+    var clearTitle: string;
+
     // マシンの写し
     var machineCount: int;
     var ids: Array<string>;
@@ -27,7 +28,7 @@ class GameView : Component {
     var discovered: Array<int>;
     var owned: Array<int>;
 
-    // ネットワーク図（読み込み時に 1 回だけ作る。値はスクリプトの kind / lan / mx / my / links と lanN.*）
+    // ネットワーク図（ステージを読んだときに 1 回だけ作る。値は JSON の kind / lan / pos / links と lans）
     var isRouter: Array<int>;
     var mapX: Array<int>;
     var mapY: Array<int>;
@@ -41,11 +42,11 @@ class GameView : Component {
     var lanW: Array<int>;
     var lanH: Array<int>;
 
-    constructor(rt: MunchkinRuntime, scriptPath: string) {
+    constructor(rt: MunchkinRuntime, data: StageData) {
         this.entity = null;
         this.next = null;
         this.rt = rt;
-        this.scriptPath = scriptPath;
+        this.data = data;
         this.frame = 0;
         this.state = "";
         this.prompt = "";
@@ -54,6 +55,7 @@ class GameView : Component {
         this.jobLabel = "";
         this.jobProgress = 0;
         this.cur = "";
+        this.clearTitle = "";
         this.machineCount = 0;
         this.ids = [];
         this.ips = [];
@@ -79,17 +81,34 @@ class GameView : Component {
 
     override func init() {}
 
+    // 今のステージを（最初から）読む
     func load() -> int {
-        let ok: int = this.rt.load(this.scriptPath);
-        this.machineCount = 0;
+        let ok: int = this.data.loadStage(this.data.stageIndex);
+        if (ok != 1) { return 0; }
+        this.buildStage();
         this.refresh();
         this.refreshMachines();
-        return ok;
+        return 1;
     }
 
-    // クリア / ゲームオーバー後の再起動。スクリプトを読み直して最初から
-    func reboot() {
+    func loadIndex(index: int) {
+        this.data.stageIndex = index;
         this.load();
+    }
+
+    // クリア / ゲームオーバー後の Enter。クリアなら次のステージ、それ以外はやり直し
+    func reboot() {
+        var next: int = this.data.stageIndex;
+        if (this.state == "clear") {
+            if (this.data.hasNextStage() == 1) {
+                next = next + 1;
+            }
+        }
+        this.loadIndex(next);
+    }
+
+    func hasNextStage() -> int {
+        return this.data.hasNextStage();
     }
 
     // プレイヤーが打った 1 行をスクリプトの on command(line) に渡す
@@ -142,31 +161,116 @@ class GameView : Component {
         this.traceMilli = milli;
     }
 
-    // マシンの id（"m0" など）は最初に 1 回だけ作る
-    func buildMachineIds() {
-        let n: int = this.readInt("game", "machine_count");
-        this.machineCount = n;
+    // ステージの JSON から、マシンの一覧とネットワーク図を作る
+    func buildStage() {
+        let st: JsonValue = this.data.stage;
+        this.clearTitle = "ACCESS GRANTED";
+        let clear: JsonValue? = st.get("clear");
+        if (clear != null) {
+            this.clearTitle = jstr(clear, "title", "ACCESS GRANTED");
+        }
+
+        // LAN
+        this.lanCount = 0;
+        this.lanLabel = [];
+        this.lanX = [];
+        this.lanY = [];
+        this.lanW = [];
+        this.lanH = [];
+        var lanIds: Array<string> = [];
+        let lans: JsonValue? = st.get("lans");
+        if (lans != null) {
+            var j: int = 0;
+            while (j < lans.items.length) {
+                let l: JsonValue = lans.items[j];
+                lanIds.push(jstr(l, "id", ""));
+                this.lanLabel.push(jstr(l, "label", ""));
+                this.lanX.push(jint(l, "x", 0));
+                this.lanY.push(jint(l, "y", 0));
+                this.lanW.push(jint(l, "w", 0));
+                this.lanH.push(jint(l, "h", 0));
+                j = j + 1;
+            }
+            this.lanCount = lans.items.length;
+        }
+
+        // マシン
+        this.machineCount = 0;
         this.ids = [];
         this.ips = [];
         this.discovered = [];
         this.owned = [];
+        this.isRouter = [];
+        this.mapX = [];
+        this.mapY = [];
+        this.lanOf = [];
+        this.edgeA = [];
+        this.edgeB = [];
+        let machines: JsonValue? = st.get("machines");
+        if (machines == null) { return 0; }
         var i: int = 0;
-        while (i < n) {
-            let m: string = "m";
-            let num: string = int_to_str(i);
-            this.ids.push(cat2(m, num));
+        while (i < machines.items.length) {
+            let m: JsonValue = machines.items[i];
+            this.ids.push(jstr(m, "id", ""));
             this.ips.push("");
             this.discovered.push(0);
             this.owned.push(0);
+            let kind: string = jstr(m, "kind", "pc");
+            var r: int = 0;
+            if (kind == "router") { r = 1; }
+            this.isRouter.push(r);
+            var px: int = 0;
+            var py: int = 0;
+            let pos: JsonValue? = m.get("pos");
+            if (pos != null) {
+                if (pos.items.length >= 2) {
+                    let vx: JsonValue = pos.items[0];
+                    let vy: JsonValue = pos.items[1];
+                    px = vx.asInt();
+                    py = vy.asInt();
+                }
+            }
+            this.mapX.push(px);
+            this.mapY.push(py);
+            let lan: string = jstr(m, "lan", "");
+            var li: int = 0 - 1;
+            var q: int = 0;
+            while (q < lanIds.length) {
+                if (lanIds[q] == lan) { li = q; }
+                q = q + 1;
+            }
+            this.lanOf.push(li);
             i = i + 1;
         }
-        this.buildMap();
+        this.machineCount = machines.items.length;
+
+        // 線: links は両方向に書いてあるので、同じ組は 1 本にまとめる
+        i = 0;
+        while (i < machines.items.length) {
+            let m2: JsonValue = machines.items[i];
+            let links: JsonValue? = m2.get("links");
+            if (links != null) {
+                var k: int = 0;
+                while (k < links.items.length) {
+                    let lv: JsonValue = links.items[k];
+                    let oi: int = this.machineIndex(lv.str);
+                    if (oi >= 0) {
+                        if (this.hasEdge(i, oi) == 0) {
+                            this.edgeA.push(i);
+                            this.edgeB.push(oi);
+                        }
+                    }
+                    k = k + 1;
+                }
+            }
+            i = i + 1;
+        }
     }
 
     // id（"m3"）からマシンの番号。無ければ -1
     func machineIndex(id: string) -> int {
         var k: int = 0;
-        while (k < this.machineCount) {
+        while (k < this.ids.length) {
             if (this.ids[k] == id) { return k; }
             k = k + 1;
         }
@@ -187,83 +291,7 @@ class GameView : Component {
         return 0;
     }
 
-    func buildMap() {
-        // LAN
-        let ln: int = this.readInt("game", "lan_count");
-        this.lanCount = ln;
-        this.lanLabel = [];
-        this.lanX = [];
-        this.lanY = [];
-        this.lanW = [];
-        this.lanH = [];
-        var lanIds: Array<string> = [];
-        var j: int = 0;
-        while (j < ln) {
-            let pre: string = "lan";
-            let num: string = int_to_str(j);
-            let lid: string = cat2(pre, num);
-            lanIds.push(lid);
-            this.lanLabel.push(this.readStr(lid, "label"));
-            this.lanX.push(this.readInt(lid, "x"));
-            this.lanY.push(this.readInt(lid, "y"));
-            this.lanW.push(this.readInt(lid, "w"));
-            this.lanH.push(this.readInt(lid, "h"));
-            j = j + 1;
-        }
-
-        // マシンの位置と種類
-        this.isRouter = [];
-        this.mapX = [];
-        this.mapY = [];
-        this.lanOf = [];
-        this.edgeA = [];
-        this.edgeB = [];
-        var i: int = 0;
-        while (i < this.machineCount) {
-            let id: string = this.ids[i];
-            let kind: string = this.readStr(id, "kind");
-            var r: int = 0;
-            if (kind == "router") { r = 1; }
-            this.isRouter.push(r);
-            this.mapX.push(this.readInt(id, "mx"));
-            this.mapY.push(this.readInt(id, "my"));
-            let lan: string = this.readStr(id, "lan");
-            var li: int = 0 - 1;
-            var q: int = 0;
-            while (q < ln) {
-                if (lanIds[q] == lan) { li = q; }
-                q = q + 1;
-            }
-            this.lanOf.push(li);
-            i = i + 1;
-        }
-
-        // 線: links は両方向に書いてあるので、同じ組は 1 本にまとめる
-        i = 0;
-        while (i < this.machineCount) {
-            let id: string = this.ids[i];
-            let links: string = this.readStr(id, "links");
-            let n: int = list_size(links);
-            var k: int = 0;
-            while (k < n) {
-                let other: string = list_item_at(links, k);
-                let oi: int = this.machineIndex(other);
-                if (oi >= 0) {
-                    if (this.hasEdge(i, oi) == 0) {
-                        this.edgeA.push(i);
-                        this.edgeB.push(oi);
-                    }
-                }
-                k = k + 1;
-            }
-            i = i + 1;
-        }
-    }
-
     func refreshMachines() {
-        if (this.machineCount == 0) {
-            this.buildMachineIds();
-        }
         var i: int = 0;
         while (i < this.machineCount) {
             let id: string = this.ids[i];
@@ -277,6 +305,13 @@ class GameView : Component {
     override func update() {
         this.frame = this.frame + 1;
         this.refresh();
+        // スクリプトが "next" にしたら次のステージへ（チュートリアルの skip）
+        if (this.state == "next") {
+            var n: int = this.data.stageIndex;
+            if (this.data.hasNextStage() == 1) { n = n + 1; }
+            this.loadIndex(n);
+            return 0;
+        }
         this.refreshMachines();
     }
 

@@ -2,7 +2,7 @@
 
 レトロ PC の端末を舞台に、ネットワーク上のマシンをハッキングで乗っ取っていく 2D ゲーム。
 [Dorothy](https://github.com/tombee-studio/dorothy) の Glinda Framework（SDL2）で作る。
-ゲームのロジックとステージは Munchkin（`.mck`）スクリプト `scripts/game.mck` に書き、Dorothy 側は描画・入力とホスト関数を受け持つ。
+ゲームのルールは Munchkin（`.mck`）スクリプト `scripts/game.mck`、ステージ（マシン・LAN・ハッキング完了条件・クリア条件・チュートリアル）は `data/*.json` に書き、Dorothy 側は JSON の読み込み・描画・入力とホスト関数を受け持つ。
 
 仕様書: https://claude.ai/artifact/Tdh3mW3SxbkYds4VnC3FE3
 
@@ -26,15 +26,20 @@ make run DOROTHY_DIR=/path/to/dorothy
 ```
 
 ESC かウィンドウを閉じると終了する。スクリプトを相対パスで読むので、プロジェクトのフォルダから起動する。
-`scripts/game.mck` を書き換えただけならビルドし直さなくてよい（起動時に読み込む）。
+`scripts/game.mck` や `data/*.json` を書き換えただけならビルドし直さなくてよい（起動時とステージの開始時に読み込む）。
 
 ## 遊べること（現時点）
 
 起動ログのあとプロンプトにコマンドを打てる。操作はキーボードのみ（マウスは使わない）。英数字・記号（ASCII）のみ入力でき、日本語入力はオフにしておく。
 
-黒鉄電子（Kurogane Denshi）のメインフレームから Project ORPHEUS のデータを盗み出す。
-自分の端末から隣のマシンを見つけて乗っ取り、それを足場に奥へ進む。最終サーバーで目的のファイルを `cat` したらクリア。
-操作のたびに画面下の TRACE（追跡ゲージ）が上がり、100% で回線を切られてゲームオーバー。どちらも Enter で最初からやり直せる。
+最初はチュートリアル（TRAINING）。黄色の案内に従ってコマンドを打つと 1 段ずつ進む（全 12 段。`hint` で案内をもう一度、`skip` で飛ばしてステージ 1 へ）。
+練習用のネットワーク（自分の PC・ルータ・ターゲット）でひととおりの操作を覚え、クリア後に Enter でステージ 1 が始まる。
+
+ステージ 1 では黒鉄電子（Kurogane Denshi）のメインフレームから Project ORPHEUS のデータを盗み出す。
+自分の端末から隣のマシンを見つけて乗っ取り、それを足場に奥へ進む。
+マシンごとに「ハッキング完了条件」があり（例: ログインしてファイルを読む、ログを消す）、`status` で確認できる。条件を満たすと `*** <名前> HACKED ***` と出て図の上で黄色になる。
+**完全にハッキングしたマシンからしか先へ進めない**（`scan` / `probe` / `crack` / `login` は現在地を乗っ取り終えてから）。目的のマシンのハッキングを完了したらクリア。
+操作のたびに画面下の TRACE（追跡ゲージ）が上がり、100% で回線を切られてゲームオーバー（Enter でそのステージを最初から）。クリア後の Enter は次のステージへ（最後のステージなら最初から）。
 
 画面中央はネットワーク図。LAN は点線の枠、マシンは点（PC）かひし形（ルータ）で、つながっているマシンの間に線が引かれる。発見したものから図に現れる（現在地 = 黄色で枠が点滅、乗っ取り済み = 暗い黄色の塗りつぶし、未乗っ取り = 中抜き。乗っ取り済み同士の線は黄色）。
 
@@ -43,15 +48,17 @@ ESC かウィンドウを閉じると終了する。スクリプトを相対パ�
 | `scan` | 現在地からつながっているマシンを見つける（隠れたマシンは出ない） | +2% |
 | `probe <ip>` | セキュリティレベルと開いているポートを見る | +3% |
 | `crack <ip> <port>` | パスワードを解析する（Lv1 = 3 秒、Lv2 = 6 秒。Lv3 は効かない）。実行中に打った次のコマンドは終わってから実行される | 解析中に Lv1 +8%、Lv2 +16% |
-| `login <ip> [password]` | 乗っ取る。乗っ取り済みならパスワード不要 | 失敗 +10% |
+| `login <ip> [password]` | ログインする。一度ログインしたマシンはパスワード不要 | 失敗 +10% |
 | `logout` | 1 つ前のマシンに戻る | 0 |
 | `ls` / `cat <file>` | 現在地のファイル一覧 / 中身を読む。手がかりや隠れた IP が書いてある | 0 |
 | `rm logs` | 現在地に残った自分の痕跡を消す（自分の端末以外、各マシン 1 回） | -15% |
+| `status` | 現在地のハッキング完了条件（`[x]` / `[ ]`）とステージの目的 | 0 |
+| `hint` / `skip` | チュートリアルのみ。案内をもう一度 / チュートリアルを飛ばす | 0 |
 | `echo <text>` / `help` / `clear` | 出力 / 一覧 / 画面を消す | 0 |
 
 `probe` / `crack` / `login` は現在地と直接つながっているマシンにしか使えない。scan に出ない隠れたマシンも、IP を知っていてつながっていれば直接指定できる。
 
-### ステージ 1（`scripts/game.mck`、ネタバレ注意）
+### ステージ 1（`data/stage1.json`、ネタバレ注意）
 
 ```
 192.168.11.3  自分（memo.txt）
@@ -63,6 +70,8 @@ ESC かウィンドウを閉じると終了する。スクリプトを相対パ�
                  └─ 10.0.0.99  MAINFRAME（Lv3、scan に出ない）orpheus.dat を cat でクリア
 ```
 
+ハッキング完了条件: BBS / FM-TOWNS / MX-SERVER / DEV-WS / MAINFRAME は「ログインして各自のファイルを読む」、KUROGANE-GW は「ログインして `rm logs`」。
+
 メインフレームのパスワード `orpheus-1987` は 3 台のファイルの手がかりを組み合わせて導く。
 自動入力で最短手順を通すと TRACE 約 53% でクリアできる（`rm logs` は gateway で 1 回だけ使用）。
 最短手順は `tools/solution.py` にある。
@@ -73,7 +82,8 @@ ESC かウィンドウを閉じると終了する。スクリプトを相対パ�
 - `make shot FRAME=300 TYPE="echo 'Hello, World!';"` — キーボードの代わりに TYPE を 1 文字ずつ入力（`;` は Enter、`#` は Backspace）。入力は SDL のイベントとして積むので、本物のキー入力と同じ経路を通る
 - `GH_NOCRT=1 make run` — ブラウン管風の効果を切る
 - `make check` — 下の「右結合」に引っかかる式がないか調べる（何も出なければ OK）
-- `GH_TYPE="$(python3 tools/solution.py)" GH_SCREENSHOT=3240 ./build/glinda-hack` — 最短手順で通しプレイしてクリア画面を保存（`python3 tools/solution.py --frames` で主な場面のフレーム番号）
+- `GH_STAGE=1 make run` — 始めるステージを番号で選ぶ（`data/game.json` の `stages` の順。0 = チュートリアル）
+- `GH_STAGE=1 GH_TYPE="$(python3 tools/solution.py)" GH_SCREENSHOT=3240 ./build/glinda-hack` — ステージ 1 を最短手順で通しプレイしてクリア画面を保存（`python3 tools/solution.py --frames` で主な場面のフレーム番号）
 - `python3 tools/bmp2png.py build/screenshot.bmp out.png [倍率] [x0,y0,x1,y1]` — スクリーンショットを PNG に
 
 ブラウン管風の歪み（樽型の湾曲・周辺減光・RGB のにじみ・走査線・流れる横線・ちらつき）は `src/crt.dorothy` の `CrtRenderer` が掛けている。
@@ -82,11 +92,15 @@ ESC かウィンドウを閉じると終了する。スクリプトを相対パ�
 ## 構成
 
 ```
-scripts/game.mck        ゲームのロジックとステージ 1（Munchkin）
-                          entity m0〜m6 = マシン、scenario game = 進行とコマンド処理
+data/game.json          ステージの順番
+data/tutorial.json      チュートリアル（練習用ネットワークと steps）
+data/stage1.json        ステージ 1
+scripts/game.mck        ゲームのルール（Munchkin）。scenario game = 進行とコマンド処理
 src/main.dorothy        アプリ・Munchkin ランタイム・Scene の組み立て
+src/json.dorothy        JSON パーサ（ドット区切りのパスで引ける）
+src/stage_data.dorothy  ステージの JSON を Munchkin のインスタンスに展開し、条件を判定する
 src/mck_funcs.dorothy   スクリプトから呼ぶホスト関数（term_print / get / set / call / word ...）
-src/game_view.dorothy   スクリプトの game.* とマシンの状態を描画用に読む
+src/game_view.dorothy   スクリプトの game.* とマシンの状態、ステージの図を描画用に読む
 src/terminal.dorothy    端末の表示と行編集（Enter でスクリプトの on command(line) へ渡す）
 src/network_view.dorothy ネットワーク図（LAN の枠・ルータ・マシン・線）
 src/hud.dorothy         追跡ゲージと、クリア / ゲームオーバーの表示
@@ -96,7 +110,7 @@ src/crt.dorothy         ブラウン管風の後処理（SDL_RenderGeometry で�
 src/font.dorothy        矩形で描く 5x9 ビットマップフォント
 src/font_data.dorothy   フォントデータ（tools/gen_font.py が生成）
 src/strings.dorothy     文字列ユーティリティ（切り出し・trim など）
-src/consts.dorothy      画面サイズ・色・スクリプトのパスなどの定数
+src/consts.dorothy      画面サイズ・色・スクリプトと data/game.json のパスなどの定数
 tools/gen_font.py       フォントデータの生成スクリプト（グリフはここで編集）
 tools/check_assoc.py    右結合に引っかかる式の検出（make check）
 tools/solution.py       ステージ 1 の最短手順（自動入力用）
@@ -107,10 +121,57 @@ build/                  生成物
 
 フォントを編集したら `python3 tools/gen_font.py > src/font_data.dorothy` で再生成する。
 
+## ステージの JSON
+
+`data/game.json` の `stages` に並べた順に遊ぶ。1 ステージ = 1 ファイル:
+
+```jsonc
+{
+  "title": "PROJECT ORPHEUS",
+  "start": "m0",                                   // 自分の端末（最初から乗っ取り済み）
+  "intro": [{"wait": 0.5, "text": "Booting system..."}],   // 起動ログ（wait 秒待ってから出す）
+  "goal":  [{"type": "hacked", "machine": "m6", "label": "..."}],  // クリア条件
+  "clear": {"title": "ACCESS GRANTED", "message": "*** ... ***"},  // クリア時の表示
+  "steps": [{"text": "...", "until": {条件}}],      // あればチュートリアル（黄色の案内を順に出す）
+  "lans":  [{"id": "lan0", "label": "HOME LAN ...", "x": 48, "y": 6, "w": 204, "h": 146}],
+  "machines": [{
+    "id": "m1", "name": "PC-9821", "ip": "192.168.11.8",
+    "kind": "pc",                  // pc = 点 / router = ひし形
+    "lan": "lan0", "pos": [210, 50],   // 図の上の所属と位置（640 x 158 の中）
+    "user": "guest", "password": "nightowl",
+    "level": 1,                    // 1 = crack 3 秒、2 = 6 秒、3 = crack できない
+    "ports": [{"port": 23, "service": "telnet"}],
+    "links": ["m0", "m2", "m3"],   // つながっているマシン（両方に書く）
+    "hidden": false,               // true = scan に出ない
+    "login_message": "...",        // ログインしたときに出す（省略可）
+    "files": [{"name": "board.txt", "text": "..."}],
+    "hack": [{"type": "login"}, {"type": "read", "file": "board.txt"}]  // ハッキング完了条件（省略時はログインだけ）
+  }]
+}
+```
+
+条件（`hack` / `goal` / `steps[].until`。配列はすべて満たせば成立）:
+
+| type | 成立するとき |
+| --- | --- |
+| `login` | ログインしたことがある |
+| `read`（`file`） | そのファイルを `cat` した |
+| `rm_logs` | `rm logs` した |
+| `crack` / `probe` / `scan` | そのマシンを crack / probe した、そのマシンから scan した |
+| `discovered` / `hacked` | 見つけた / ハッキングを完了した |
+| `command`（`name`） | 直前に打ったコマンド（チュートリアル用） |
+| `all` / `any`（`of`） | 中の条件をすべて / どれか満たす |
+
+どの条件も `"machine": "<id>"` で対象を指定できる（省略時は `hack` ならそのマシン、`goal` / `until` なら現在地）。`"label"` を付けると `status` の説明文を変えられる。
+JSON の読み込みと条件の判定は `src/stage_data.dorothy`。書き間違い（構文エラー）は行番号付きで標準出力に出る。
+
 ## スクリプト（Munchkin）とホストのやりとり
 
-- ホスト → スクリプト: Enter で `on command(line)` を呼ぶ（`rt.triggerHandlers`）。クリア / ゲームオーバー後の Enter はスクリプトを読み直して最初から
-- スクリプト → ホスト: `term_print(text)` / `term_clear()` で端末に出力。表示に使う値は `game.*` 変数（`state` / `prompt` / `trace` / `busy` / `job_label` / `job_progress` / `cur`）と各マシンの `ip` / `discovered` / `owned` をホストが毎フレーム読む。ネットワーク図の配置は読み込み時に 1 回だけ読む（マシンの `kind`（pc / router）・`lan`・`mx` / `my`・`links` と、`game.lan_count` 個の `lan0`… の `label` / `x` / `y` / `w` / `h`）
+- ステージの開始: ホストがスクリプトを読み直し、JSON のマシンごとに Munchkin のインスタンス（名前 = `id`）を作って変数（`ip` / `name` / `files` / `file0`… / `discovered` / `owned` など）を入れる。`game.cur` / `machine_ids` / `machine_count` / `tutorial` / `step_count` も設定してから `on start` が走る
+- ホスト → スクリプト: Enter で `on command(line)` を呼ぶ（`rt.triggerHandlers`）。クリア / ゲームオーバー後の Enter は次の / 同じステージを読み直す
+- スクリプト → ホスト: `term_print(text)` / `term_note(text)`（黄色）/ `term_clear()` で端末に出力。表示に使う値は `game.*` 変数（`state` / `prompt` / `trace` / `busy` / `job_label` / `job_progress` / `cur`）と各マシンの `ip` / `discovered` / `owned` をホストが毎フレーム読む。`game.state = "next"` で次のステージへ（`skip`）
+- ステージの JSON はスクリプトから `data(path)` / `data_count(path)` で読み、条件は `check(path, machine)`、`status` の一覧は `report(path, machine)` で得る（パスは `"machines.m3.hack"` のようにドット区切り。配列は番号か要素の `id` で引く）
+- 毎回のコマンドの後（と crack の完了時）に `on after_action` が、各マシンのハッキング完了条件 → チュートリアルの進行 → ステージのクリア条件の順に調べる
 - Munchkin に無いものはホスト関数で補っている: 名前を組み立てた参照（`get("m" + i + ".ip")` / `set`）、サブルーチン（`call("find_ip", ip)` で `on find_ip(ip)` を実行し、結果は `game.found` などで返す）、文字列操作（`word` / `rest` / `unquote` / `pad` / `len` / `list_*`）
 
 ## Munchkin で気をつけること

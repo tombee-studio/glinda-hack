@@ -1,0 +1,132 @@
+{
+  "title": "TRAINING",
+  "start": "t0",
+  "intro": [
+    {"wait": 0.5, "text": "Booting system..."},
+    {"wait": 1.0, "text": "Login: NEC_PC-1998"},
+    {"wait": 0.6, "text": "*** HACKER TRAINING MODE ***"}
+  ],
+  "goal": [
+    {"type": "hacked", "machine": "t2", "label": "hack the training target 10.1.0.5"}
+  ],
+  "clear": {
+    "title": "TRAINING COMPLETE",
+    "message": "*** TRAINING COMPLETE. YOU ARE READY ***"
+  },
+
+  "steps": [
+    {
+      "text": "Welcome. Type a command and press Enter.\nFirst, list the commands: help\n(type skip to skip the training, hint to see this again)",
+      "until": {"type": "command", "name": "help"}
+    },
+    {
+      "text": "Find machines connected to yours: scan",
+      "until": {"type": "command", "name": "scan"}
+    },
+    {
+      "text": "A new machine appeared on the map (a diamond is a router).\nCheck its defenses: probe 192.168.0.1",
+      "until": {"type": "probe", "machine": "t1"}
+    },
+    {
+      "text": "Port 23 is open. Crack its password: crack 192.168.0.1 23",
+      "until": {"type": "crack", "machine": "t1"}
+    },
+    {
+      "text": "Log in with the password you found:\nlogin 192.168.0.1 <password>",
+      "until": {"type": "login", "machine": "t1"}
+    },
+    {
+      "text": "Logging in is not enough. See what it takes to fully\nhack this machine: status",
+      "until": {"type": "command", "name": "status"}
+    },
+    {
+      "text": "List the files here: ls",
+      "until": {"type": "command", "name": "ls"}
+    },
+    {
+      "text": "Read the note: cat note.txt",
+      "until": {"type": "read", "machine": "t1", "file": "note.txt"}
+    },
+    {
+      "text": "Every scan, probe and crack raised TRACE (the gauge\nat the bottom). At 100% you are caught. Erase your\ntraces on this machine: rm logs",
+      "until": {"type": "hacked", "machine": "t1"}
+    },
+    {
+      "text": "The router is yours now (yellow on the map). From a\nfully hacked machine you can reach further: scan",
+      "until": {"type": "discovered", "machine": "t2"}
+    },
+    {
+      "text": "Its encryption is too strong to crack, but note.txt\nhad the password. login 10.1.0.5 <password>",
+      "until": {"type": "login", "machine": "t2"}
+    },
+    {
+      "text": "Last step. Check status, then do what it says.",
+      "until": {"type": "hacked", "machine": "t2"}
+    }
+  ],
+
+  "lans": [
+    {"id": "lan0", "label": "TRAINING LAN 192.168.0.0/24", "x": 100, "y": 18, "w": 180, "h": 122},
+    {"id": "lan1", "label": "TARGET LAN 10.1.0.0/24", "x": 360, "y": 18, "w": 180, "h": 122}
+  ],
+
+  "machines": [
+    {
+      "id": "t0",
+      "name": "NEC_PC-1998",
+      "ip": "192.168.0.2",
+      "kind": "pc",
+      "lan": "lan0",
+      "pos": [190, 84],
+      "user": "tomoya",
+      "password": "",
+      "level": 1,
+      "ports": [],
+      "links": ["t1"],
+      "files": [
+        {"name": "welcome.txt", "text": "This is your own PC. Nothing to hack here."}
+      ]
+    },
+    {
+      "id": "t1",
+      "name": "TRAINING-GW",
+      "ip": "192.168.0.1",
+      "kind": "router",
+      "lan": "",
+      "pos": [320, 84],
+      "user": "admin",
+      "password": "letmein",
+      "level": 1,
+      "ports": [{"port": 23, "service": "telnet"}],
+      "links": ["t0", "t2"],
+      "files": [
+        {"name": "note.txt", "text": "admin's note\n  the target 10.1.0.5 is behind this router.\n  its password: training"}
+      ],
+      "hack": [
+        {"type": "login"},
+        {"type": "read", "file": "note.txt"},
+        {"type": "rm_logs", "label": "erase your logs (rm logs)"}
+      ]
+    },
+    {
+      "id": "t2",
+      "name": "TARGET",
+      "ip": "10.1.0.5",
+      "kind": "pc",
+      "lan": "lan1",
+      "pos": [450, 84],
+      "user": "root",
+      "password": "training",
+      "level": 3,
+      "ports": [{"port": 22, "service": "ssh"}],
+      "links": ["t1"],
+      "files": [
+        {"name": "flag.txt", "text": "FLAG{you-did-it}"}
+      ],
+      "hack": [
+        {"type": "login"},
+        {"type": "read", "file": "flag.txt"}
+      ]
+    }
+  ]
+}

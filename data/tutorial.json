@@ -44,15 +44,15 @@
       "after": "probe",
       "when": {"type": "probe", "machine": "t1"},
       "subject": "Training 4/12: crack 192.168.0.1 23",
-      "text": "Port 23 is open. Crack its password: crack 192.168.0.1 23\nIt takes a few seconds."
+      "text": "Port 23 is open. Crack an account on it: crack 192.168.0.1 23\nIt takes a few seconds, and tells you a user name and its password."
     },
     {
       "id": "login",
       "from": "BOSS",
       "after": "crack",
       "when": {"type": "crack", "machine": "t1"},
-      "subject": "Training 5/12: log in",
-      "text": "You have the password. Log in with it:\nlogin 192.168.0.1 <password>"
+      "subject": "Training 5/12: login <user>@192.168.0.1",
+      "text": "You have an account. Log in with the user name and password you found:\nlogin <user>@192.168.0.1 <password>"
     },
     {
       "id": "status",
@@ -99,8 +99,8 @@
       "from": "BOSS",
       "after": "deeper",
       "when": {"type": "discovered", "machine": "t2"},
-      "subject": "Training 11/12: log in to 10.1.0.5",
-      "text": "That's the target. Its encryption is too strong to crack, but note.txt had the password.\nlogin 10.1.0.5 <password>"
+      "subject": "Training 11/12: login <user>@10.1.0.5",
+      "text": "That's the target. Its encryption is too strong to crack, but note.txt had the account.\nlogin <user>@10.1.0.5 <password>"
     },
     {
       "id": "last",
@@ -125,8 +125,9 @@
       "kind": "pc",
       "lan": "lan0",
       "pos": [190, 84],
-      "user": "tomoya",
-      "password": "",
+      "users": [
+        {"name": "tomoya", "password": ""}
+      ],
       "level": 1,
       "ports": [],
       "links": ["t1"],
@@ -141,13 +142,14 @@
       "kind": "router",
       "lan": "",
       "pos": [320, 84],
-      "user": "admin",
-      "password": "letmein",
+      "users": [
+        {"name": "admin", "password": "letmein"}
+      ],
       "level": 1,
       "ports": [{"port": 23, "service": "telnet"}],
       "links": ["t0", "t2"],
       "files": [
-        {"name": "note.txt", "text": "admin's note\n  the target 10.1.0.5 is behind this router.\n  its password: training"}
+        {"name": "note.txt", "text": "admin's note\n  the target 10.1.0.5 is behind this router.\n  account: root   password: training"}
       ],
       "hack": [
         {"type": "login"},
@@ -162,8 +164,9 @@
       "kind": "pc",
       "lan": "lan1",
       "pos": [450, 84],
-      "user": "root",
-      "password": "training",
+      "users": [
+        {"name": "root", "password": "training"}
+      ],
       "level": 3,
       "ports": [{"port": 22, "service": "ssh"}],
       "links": ["t1"],

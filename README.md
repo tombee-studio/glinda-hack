@@ -51,8 +51,9 @@ make run DOROTHY_DIR=/path/to/dorothy
 | --- | --- | --- |
 | `scan` | 現在地からつながっているマシンを見つける（隠れたマシンは出ない） | +2% |
 | `probe <ip>` | セキュリティレベルと開いているポートを見る | +3% |
-| `crack <ip> <port>` | パスワードを解析する（Lv1 = 3 秒、Lv2 = 6 秒。Lv3 は効かない）。実行中に打った次のコマンドは終わってから実行される | 解析中に Lv1 +8%、Lv2 +16% |
-| `login <ip> [password]` | ログインする。一度ログインしたマシンはパスワード不要 | 失敗 +10% |
+| `crack <ip> <port>` | アカウントを解析し、ユーザー名とパスワードを表示する（Lv1 = 3 秒、Lv2 = 6 秒。Lv3 や crack できないアカウントには効かない）。実行中に打った次のコマンドは終わってから実行される | 解析中に Lv1 +8%、Lv2 +16% |
+| `login <user>@<ip> <password>` | そのユーザーとしてログインする。一度ログインしたユーザーはパスワード不要。今いるマシンの別のユーザーにも切り替えられる。ユーザー名の間違いとパスワードの間違いは区別できない（どちらも authentication failed） | 失敗 +10% |
+| `whoami` | ログイン中のユーザー名 | 0 |
 | `logout` | 1 つ前のマシンに戻る | 0 |
 | `ls` / `cat <file>` | 現在地のファイル一覧 / 中身を読む。手がかりや隠れた IP が書いてある | 0 |
 | `rm logs` | 現在地に残った自分の痕跡を消す（自分の端末以外、各マシン 1 回） | -15% |
@@ -60,6 +61,8 @@ make run DOROTHY_DIR=/path/to/dorothy
 | `skip` | チュートリアルのみ。チュートリアルを飛ばす | 0 |
 | （ESC） | ボスからのメールを開く / 閉じる（↑ / ↓ で選ぶ） | 0 |
 | `echo <text>` / `help` / `clear` | 出力 / 一覧 / 画面を消す | 0 |
+
+マシンには複数のユーザーがいることがある。`crack` で見つかるのはそのうち 1 つだけで、ほかのアカウントはファイルの手がかりなどから推測する。プロンプトは `<ユーザー>@<IP>` で、`logout` すると 1 つ前のマシンとユーザーに戻る。
 
 `probe` / `crack` / `login` は現在地と直接つながっているマシンにしか使えない。scan に出ない隠れたマシンも、IP を知っていてつながっていれば直接指定できる。
 
@@ -76,6 +79,7 @@ make run DOROTHY_DIR=/path/to/dorothy
 ```
 
 ハッキング完了条件: BBS / FM-TOWNS / MX-SERVER / DEV-WS / MAINFRAME は「ログインして各自のファイルを読む」、KUROGANE-GW は「ログインして `rm logs`」。
+アカウント: BBS = guest（crack）/ sysop、FM-TOWNS = hiro（board.txt の噂）、KUROGANE-GW = sysop（crack）/ root、MX-SERVER = postmaster（crack）/ root、DEV-WS = kenji（crack）、MAINFRAME = root（inbox.txt の規則から推測）。sysop や root の追加アカウントは今のところ使い道のない飾り。
 
 メインフレームのパスワード `orpheus-1987` は 3 台のファイルの手がかりを組み合わせて導く。
 自動入力で最短手順を通すと TRACE 約 53% でクリアできる（`rm logs` は gateway で 1 回だけ使用）。
@@ -152,7 +156,10 @@ build/                  生成物
     "id": "m1", "name": "PC-9821", "ip": "192.168.11.8",
     "kind": "pc",                  // pc = 点 / router = ひし形
     "lan": "lan0", "pos": [210, 50],   // 図の上の所属と位置（640 x 158 の中）
-    "user": "guest", "password": "nightowl",
+    "users": [                     // アカウント（1 人目がスタート地点でのユーザー）
+      {"name": "guest", "password": "nightowl"},
+      {"name": "sysop", "password": "...", "crackable": false}   // crack では見つからない
+    ],
     "level": 1,                    // 1 = crack 3 秒、2 = 6 秒、3 = crack できない
     "ports": [{"port": 23, "service": "telnet"}],
     "links": ["m0", "m2", "m3"],   // つながっているマシン（両方に書く）
@@ -168,7 +175,7 @@ build/                  生成物
 
 | type | 成立するとき |
 | --- | --- |
-| `login` | ログインしたことがある |
+| `login`（`user`） | ログインしたことがある（`user` があればそのユーザーとして） |
 | `read`（`file`） | そのファイルを `cat` した |
 | `rm_logs` | `rm logs` した |
 | `crack` / `probe` / `scan` | そのマシンを crack / probe した、そのマシンから scan した |

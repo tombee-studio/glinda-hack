@@ -11,6 +11,7 @@
 //   rest(s, n)                n 番目の語から行末まで
 //   unquote(s)                両端の ' か " を外す
 //   pad(s, width)             右を空白で埋める
+//   part(s, sep, n)           sep（1 文字）で区切った n 番目（0 始まり）。無ければ "" 例: part("root@10.0.0.99", "@", 1)
 //   len(s)                    文字数
 //   list_count(csv) / list_item(csv, i) / list_has(csv, item) / list_drop_last(csv)
 //                             "a,b,c" 形式のリスト操作
@@ -234,6 +235,35 @@ class FnUnquote : MunchkinFunction {
     }
 }
 
+class FnPart : MunchkinFunction {
+    constructor() {}
+    override func call(args: Array<MunchkinValue>, caller: MunchkinInstance?) -> MunchkinValue {
+        let s: string = mck_arg_str(args, 0);
+        let sepStr: string = mck_arg_str(args, 1);
+        let want: int = mck_arg_int(args, 2);
+        if (strlen(sepStr) == 0) { return mck_str_value(""); }
+        var sep: int = sepStr[0];
+        let n: int = strlen(s);
+        var start: int = 0;
+        var idx: int = 0;
+        var i: int = 0;
+        while (i <= n) {
+            var c: int = sep;
+            if (i < n) { c = s[i]; }
+            if (c == sep) {
+                if (idx == want) {
+                    let piece: string = str_sub(s, start, i - start);
+                    return mck_str_value(piece);
+                }
+                idx = idx + 1;
+                start = i + 1;
+            }
+            i = i + 1;
+        }
+        return mck_str_value("");
+    }
+}
+
 class FnPad : MunchkinFunction {
     constructor() {}
     override func call(args: Array<MunchkinValue>, caller: MunchkinInstance?) -> MunchkinValue {
@@ -317,6 +347,7 @@ func register_game_functions(rt: MunchkinRuntime, sink: TermSink) {
     rt.registerFunction("rest", FnRest());
     rt.registerFunction("unquote", FnUnquote());
     rt.registerFunction("pad", FnPad());
+    rt.registerFunction("part", FnPart());
     rt.registerFunction("len", FnLen());
     rt.registerFunction("list_count", FnListCount());
     rt.registerFunction("list_item", FnListItem());

@@ -16,13 +16,13 @@ WAIT_LV2 = "#" * 95   # crack Lv2 = 360 フレーム
 
 STEPS = [
     "~~", "scan;", "probe 192.168.11.8;", "crack 192.168.11.8 23;", WAIT_LV1,
-    "login 192.168.11.8 nightowl;", "cat board.txt;", "scan;",
-    "login 192.168.11.21 fm-towns;", "cat diary.txt;", "logout;",
-    "probe 172.16.0.1;", "crack 172.16.0.1 22;", WAIT_LV2, "login 172.16.0.1 gate2000;",
+    "login guest@192.168.11.8 nightowl;", "cat board.txt;", "scan;",
+    "login hiro@192.168.11.21 fm-towns;", "cat diary.txt;", "logout;",
+    "probe 172.16.0.1;", "crack 172.16.0.1 22;", WAIT_LV2, "login sysop@172.16.0.1 gate2000;",
     "rm logs;", "cat routes.txt;", "scan;",
-    "probe 10.0.0.5;", "crack 10.0.0.5 22;", WAIT_LV2, "login 10.0.0.5 mx2000;", "cat inbox.txt;", "logout;",
-    "probe 10.0.0.7;", "crack 10.0.0.7 22;", WAIT_LV1, "login 10.0.0.7 kenji77;", "cat todo.txt;",
-    "probe 10.0.0.99;", "crack 10.0.0.99 22;", "login 10.0.0.99 orpheus-1987;", "ls;", "cat orpheus.dat;",
+    "probe 10.0.0.5;", "crack 10.0.0.5 22;", WAIT_LV2, "login postmaster@10.0.0.5 mx2000;", "cat inbox.txt;", "logout;",
+    "probe 10.0.0.7;", "crack 10.0.0.7 22;", WAIT_LV1, "login kenji@10.0.0.7 kenji77;", "cat todo.txt;",
+    "probe 10.0.0.99;", "crack 10.0.0.99 22;", "login root@10.0.0.99 orpheus-1987;", "ls;", "cat orpheus.dat;",
 ]
 
 START, PER_CHAR = 150, 4
@@ -35,7 +35,7 @@ def main() -> None:
             return START + PER_CHAR * (s.index(marker) + len(marker)) + 8
         print("brief    ", after("~~"))
         print("routes   ", after("cat routes.txt;scan;"))
-        print("mainframe", after("login 10.0.0.99 orpheus-1987;ls;"))
+        print("mainframe", after("login root@10.0.0.99 orpheus-1987;ls;"))
         print("end      ", START + PER_CHAR * len(s) + 20)
         return
     sys.stdout.write(s)

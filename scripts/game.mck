@@ -11,13 +11,14 @@
 //                 below (state, prompt, trace, busy, job_label, job_progress, cur, unread)
 //                 state "next" asks the host to load the next stage (skip)
 // Host helpers:   get / set / call / word / rest / unquote / pad / len /
-//                 list_count / list_item / list_has / list_drop_last
+//                 list_count / list_item / list_has / list_drop_last / part
 //                 data / data_count / check / report   (stage JSON, see src/stage_data.dorothy)
 //
 // Variables on each machine instance (set by the host from the JSON):
-//   ip name user password level ports portnums links hidden login_message
+//   ip name level ports portnums links hidden login_message
+//   users ("guest,sysop") pass_<user> crack_user first_user
 //   files file0 file1 ...
-//   discovered owned(= fully hacked) access(= logged in once) logs_cleared
+//   discovered owned(= fully hacked) access(= logged in once) access_users logs_cleared
 //   cracked probed scanned read_files     <- facts that hack conditions look at
 //
 // Notes on Munchkin:
@@ -30,7 +31,9 @@ scenario game {
     var machine_count: int = 0;
     var machine_ids: string = "";    // "m0,m1,..."
     var cur: string = "";            // current machine
+    var user: string = "";           // user logged in on the current machine
     var history: string = "";        // where logout returns to ("m0,m1")
+    var history_users: string = "";  // the user on each of those ("tomoya,guest")
     var trace: float = 0.0;          // trace gauge (%)
     var state: string = "boot";      // boot / play / clear / over / next
     var prompt: string = "";
@@ -65,7 +68,7 @@ scenario game {
     // --- subroutines ---------------------------------------------------------
 
     on update_prompt(unused) {
-        game.prompt = get(game.cur + ".user") + "@" + get(game.cur + ".ip") + ":~$ ";
+        game.prompt = game.user + "@" + get(game.cur + ".ip") + ":~$ ";
     }
 
     // Changes to TRACE always go through here. Hitting 100% means game over.
@@ -236,6 +239,8 @@ scenario game {
             call("cmd_cat", line);
         } else if (cmd == "rm") {
             call("cmd_rm", line);
+        } else if (cmd == "whoami") {
+            term_print(game.user);
         } else if (cmd == "status") {
             call("cmd_status", line);
         } else if (cmd == "echo") {
@@ -246,8 +251,10 @@ scenario game {
             term_print("commands:");
             term_print("  scan                   find machines linked to this one");
             term_print("  probe <ip>             show security level and open ports");
-            term_print("  crack <ip> <port>      crack the password (takes time)");
-            term_print("  login <ip> [password]  log in to a machine");
+            term_print("  crack <ip> <port>      crack an account's password (takes time)");
+            term_print("  login <user>@<ip> <password>");
+            term_print("                         log in to a machine as that user");
+            term_print("  whoami                 who you are logged in as");
             term_print("  logout                 back to the previous machine");
             term_print("  status                 what it takes to fully hack this machine");
             term_print("  ls / cat <file>        list / read files on this machine");
@@ -324,7 +331,8 @@ scenario game {
         }
     }
 
-    // crack <ip> <port>: crack the password over time (Lv1 3s +8%, Lv2 6s +16%)
+    // crack <ip> <port>: crack an account over time (Lv1 3s +8%, Lv2 6s +16%).
+    // Finds the machine's crack_user (the first account that is not "crackable": false)
     on cmd_crack(line) {
         var ip: string = word(line, 1);
         var port: string = word(line, 2);
@@ -334,12 +342,13 @@ scenario game {
             call("resolve", "crack " + ip);
             if (game.target != "") {
                 var id: string = game.target;
-                if (get(id + ".access") == 1) {
-                    term_print("crack: " + ip + ": you already have access");
-                } else if (list_has(get(id + ".portnums"), port) == 0) {
+                var cu: string = get(id + ".crack_user");
+                if (list_has(get(id + ".portnums"), port) == 0) {
                     term_print("crack: " + ip + ": port " + port + " is closed");
-                } else if (get(id + ".level") >= 3) {
+                } else if (get(id + ".level") >= 3 || cu == "") {
                     term_print("crack: " + ip + ": encryption too strong. find the password another way");
+                } else if (list_has(get(id + ".access_users"), cu) == 1) {
+                    term_print("crack: " + ip + ": you already have the account " + cu);
                 } else {
                     var frames: int = 180;
                     var total: float = 8.0;
@@ -364,7 +373,7 @@ scenario game {
                     if (game.state == "play") {
                         set(id + ".cracked", 1);
                         term_print(game.job_label + " ... done");
-                        term_print("  password found: " + get(id + ".password"));
+                        term_print("  account found: " + cu + "  password: " + get(id + ".pass_" + cu));
                         call("after_action", 0);
                     }
                 }
@@ -372,21 +381,34 @@ scenario game {
         }
     }
 
-    // login <ip> [password]: log in to a machine (+10% on failure)
+    // login <user>@<ip> <password>: log in to a machine as that user (+10% on failure).
+    // A user you already logged in as needs no password. A wrong user and a wrong
+    // password look the same, like a real login prompt
     on cmd_login(line) {
-        var ip: string = word(line, 1);
+        var dest: string = word(line, 1);
         var pass: string = word(line, 2);
-        if (ip == "") {
-            term_print("usage: login <ip> [password]");
-        } else if (ip == get(game.cur + ".ip")) {
-            term_print("login: already logged in here");
+        var who: string = part(dest, "@", 0);
+        var ip: string = part(dest, "@", 1);
+        if (who == "" || ip == "" || part(dest, "@", 2) != "") {
+            term_print("usage: login <user>@<ip> <password>");
         } else {
-            call("resolve", "login " + ip);
+            game.target = "";
+            if (ip == get(game.cur + ".ip")) {
+                if (who == game.user) {
+                    term_print("login: already logged in as " + who);
+                } else {
+                    game.target = game.cur;
+                }
+            } else {
+                call("resolve", "login " + ip);
+            }
             if (game.target != "") {
                 var id: string = game.target;
                 var ok: int = 1;
-                if (get(id + ".access") == 0 && len(get(id + ".password")) > 0) {
-                    if (pass != get(id + ".password")) {
+                if (list_has(get(id + ".users"), who) == 0) {
+                    ok = 0;
+                } else if (list_has(get(id + ".access_users"), who) == 0) {
+                    if (pass != get(id + ".pass_" + who)) {
                         ok = 0;
                     }
                 }
@@ -395,14 +417,24 @@ scenario game {
                     call("add_trace", 10);
                 } else {
                     term_print("Connecting to " + ip + " ...");
-                    term_print("Login: " + get(id + ".name"));
+                    term_print("Login: " + get(id + ".name") + " as " + who);
                     set(id + ".access", 1);
+                    if (list_has(get(id + ".access_users"), who) == 0) {
+                        if (get(id + ".access_users") == "") {
+                            set(id + ".access_users", who);
+                        } else {
+                            set(id + ".access_users", get(id + ".access_users") + "," + who);
+                        }
+                    }
                     if (game.history == "") {
                         game.history = game.cur;
+                        game.history_users = game.user;
                     } else {
                         game.history = game.history + "," + game.cur;
+                        game.history_users = game.history_users + "," + game.user;
                     }
                     game.cur = id;
+                    game.user = who;
                     call("update_prompt", 0);
                     if (len(get(id + ".login_message")) > 0) {
                         term_print(get(id + ".login_message"));
@@ -412,14 +444,16 @@ scenario game {
         }
     }
 
-    // logout: back to the previous machine
+    // logout: back to the previous machine and user
     on cmd_logout(line) {
         if (game.history == "") {
             term_print("logout: not connected to a remote host");
         } else {
             game.cur = list_item(game.history, list_count(game.history) - 1);
+            game.user = list_item(game.history_users, list_count(game.history_users) - 1);
             game.history = list_drop_last(game.history);
-            term_print("Connection closed. Back to " + get(game.cur + ".ip"));
+            game.history_users = list_drop_last(game.history_users);
+            term_print("Connection closed. Back to " + game.user + "@" + get(game.cur + ".ip"));
             call("update_prompt", 0);
         }
     }
@@ -427,7 +461,7 @@ scenario game {
     // status: this machine's hack conditions, and the stage goal
     on cmd_status(line) {
         var id: string = game.cur;
-        term_print(get(id + ".name") + " (" + get(id + ".ip") + ")");
+        term_print(get(id + ".name") + " (" + get(id + ".ip") + ")  logged in as " + game.user);
         if (get(id + ".owned") == 1) {
             term_print("  under your full control");
         } else {

@@ -11,7 +11,7 @@
 //   report(path, machine)   条件の一覧を "  [x] log in" のような行にしたもの
 //
 // 条件（マシンの "hack"・ステージの "goal"・メールの "when"。配列はすべて満たせば成立）:
-//   {"type": "login"}                     ログインしたことがある
+//   {"type": "login"}                     ログインしたことがある（"user": "root" でそのユーザーとして）
 //   {"type": "read", "file": "a.txt"}     cat で読んだ
 //   {"type": "rm_logs"}                   rm logs でログを消した
 //   {"type": "crack"} / {"type": "probe"} / {"type": "scan"}   そのマシンに対して / から実行した
@@ -188,6 +188,8 @@ class StageData {
             return 0;
         }
         mck_set_str(g, "cur", start);
+        // 最初はスタート地点の 1 人目のユーザー
+        mck_set_str(g, "user", this.varStr(start, "first_user"));
         mck_set_str(g, "machine_ids", ids);
         mck_set_int(g, "machine_count", count);
         mck_set_int(g, "tutorial", jbool(st, "tutorial"));
@@ -201,8 +203,7 @@ class StageData {
 
         mck_set_str(inst, "ip", jstr(m, "ip", ""));
         mck_set_str(inst, "name", jstr(m, "name", id));
-        mck_set_str(inst, "user", jstr(m, "user", "root"));
-        mck_set_str(inst, "password", jstr(m, "password", ""));
+        this.setUsers(inst, m);
         mck_set_int(inst, "level", jint(m, "level", 1));
         mck_set_str(inst, "links", jcsv(m, "links"));
         mck_set_int(inst, "hidden", jbool(m, "hidden"));
@@ -264,6 +265,10 @@ class StageData {
         mck_set_int(inst, "discovered", disc);
         mck_set_int(inst, "owned", owned);
         mck_set_int(inst, "access", owned);
+        // ログインしたことのあるユーザー（スタート地点は 1 人目のユーザーで入っている）
+        var accessUsers: string = "";
+        if (mine == 1) { accessUsers = this.instStr(inst, "first_user"); }
+        mck_set_str(inst, "access_users", accessUsers);
         mck_set_int(inst, "logs_cleared", mine);
         mck_set_int(inst, "cracked", 0);
         mck_set_int(inst, "probed", 0);
@@ -301,6 +306,54 @@ class StageData {
             i = i + 1;
         }
         return null;
+    }
+
+    // users: [{"name": "guest", "password": "...", "crackable": false}] を
+    //   users = "guest,sysop"、pass_<name> = パスワード、crack_user = crack で見つかるユーザー、
+    //   first_user = 1 人目 にする。古い書き方（"user" と "password"）も 1 人として読む
+    func setUsers(inst: MunchkinInstance, m: JsonValue) {
+        var names: string = "";
+        var crackUser: string = "";
+        var first: string = "";
+        let users: JsonValue? = m.get("users");
+        if (users != null) {
+            var u: int = 0;
+            while (u < users.items.length) {
+                let uo: JsonValue = users.items[u];
+                let name: string = jstr(uo, "name", "");
+                if (u > 0) {
+                    names = cat3(names, ",", name);
+                } else {
+                    names = name;
+                    first = name;
+                }
+                let key: string = cat2("pass_", name);
+                mck_set_str(inst, key, jstr(uo, "password", ""));
+                var crackable: int = 1;
+                let cv: JsonValue? = uo.get("crackable");
+                if (cv != null) { crackable = cv.isTrue(); }
+                if (crackable == 1) {
+                    if (strlen(crackUser) == 0) { crackUser = name; }
+                }
+                u = u + 1;
+            }
+        } else {
+            first = jstr(m, "user", "root");
+            names = first;
+            crackUser = first;
+            let key2: string = cat2("pass_", first);
+            mck_set_str(inst, key2, jstr(m, "password", ""));
+        }
+        mck_set_str(inst, "users", names);
+        mck_set_str(inst, "first_user", first);
+        mck_set_str(inst, "crack_user", crackUser);
+    }
+
+    func instStr(inst: MunchkinInstance, key: string) -> string {
+        let v: MunchkinValue? = inst.getVar(key);
+        if (v == null) { return ""; }
+        let s: string = v.asString();
+        return s;
     }
 
     // ---- 条件 ----
@@ -374,7 +427,19 @@ class StageData {
             }
             return 0;
         }
-        if (t == "login") { return this.varInt(id, "access"); }
+        if (t == "login") {
+            let who: string = jstr(c, "user", "");
+            if (strlen(who) == 0) { return this.varInt(id, "access"); }
+            let au: string = this.varStr(id, "access_users");
+            let an: int = list_size(au);
+            var ai: int = 0;
+            while (ai < an) {
+                let one: string = list_item_at(au, ai);
+                if (one == who) { return 1; }
+                ai = ai + 1;
+            }
+            return 0;
+        }
         if (t == "crack") { return this.varInt(id, "cracked"); }
         if (t == "probe") { return this.varInt(id, "probed"); }
         if (t == "scan") { return this.varInt(id, "scanned"); }
@@ -422,7 +487,12 @@ class StageData {
         if (strlen(given) > 0) { return given; }
         let t: string = jstr(c, "type", "");
         let id: string = this.condMachine(c, subj);
-        if (t == "login") { return "log in"; }
+        if (t == "login") {
+            let who2: string = jstr(c, "user", "");
+            if (strlen(who2) == 0) { return "log in"; }
+            let s0: string = cat2("log in as ", who2);
+            return s0;
+        }
         if (t == "read") {
             let f: string = jstr(c, "file", "");
             let s: string = cat2("read ", f);

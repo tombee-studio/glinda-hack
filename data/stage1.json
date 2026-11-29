@@ -36,7 +36,7 @@
       "from": "BOSS",
       "when": {"type": "discovered", "machine": "m6"},
       "subject": "That's the mainframe",
-      "text": "That's the box. Their crypto is too strong to crack, so you need the root password. Admins love password policies. Try their mail server."
+      "text": "That's the box. Their crypto is too strong to crack, so you need the root account's password. Admins love password policies. Try their mail server."
     },
     {
       "id": "heat",
@@ -72,8 +72,9 @@
       "kind": "pc",
       "lan": "lan0",
       "pos": [90, 50],
-      "user": "tomoya",
-      "password": "",
+      "users": [
+        {"name": "tomoya", "password": ""}
+      ],
       "level": 1,
       "ports": [],
       "links": ["m1"],
@@ -86,8 +87,10 @@
       "kind": "pc",
       "lan": "lan0",
       "pos": [210, 50],
-      "user": "guest",
-      "password": "nightowl",
+      "users": [
+        {"name": "guest", "password": "nightowl"},
+        {"name": "sysop", "password": "owl-in-the-dark", "crackable": false}
+      ],
       "level": 1,
       "ports": [
         {"port": 23, "service": "telnet"}
@@ -111,8 +114,9 @@
       "kind": "pc",
       "lan": "lan0",
       "pos": [130, 118],
-      "user": "hiro",
-      "password": "fm-towns",
+      "users": [
+        {"name": "hiro", "password": "fm-towns"}
+      ],
       "level": 1,
       "ports": [
         {"port": 21, "service": "ftp"}
@@ -136,8 +140,10 @@
       "kind": "router",
       "lan": "",
       "pos": [320, 50],
-      "user": "sysop",
-      "password": "gate2000",
+      "users": [
+        {"name": "sysop", "password": "gate2000"},
+        {"name": "root", "password": "kurogane-gw-1987", "crackable": false}
+      ],
       "level": 2,
       "ports": [
         {"port": 22, "service": "ssh"}
@@ -164,8 +170,10 @@
       "kind": "pc",
       "lan": "lan1",
       "pos": [450, 50],
-      "user": "postmaster",
-      "password": "mx2000",
+      "users": [
+        {"name": "postmaster", "password": "mx2000"},
+        {"name": "root", "password": "mx-root-1987", "crackable": false}
+      ],
       "level": 2,
       "ports": [
         {"port": 22, "service": "ssh"},
@@ -190,8 +198,9 @@
       "kind": "pc",
       "lan": "lan1",
       "pos": [450, 118],
-      "user": "kenji",
-      "password": "kenji77",
+      "users": [
+        {"name": "kenji", "password": "kenji77"}
+      ],
       "level": 1,
       "ports": [
         {"port": 22, "service": "ssh"}
@@ -215,8 +224,9 @@
       "kind": "pc",
       "lan": "lan1",
       "pos": [550, 118],
-      "user": "root",
-      "password": "orpheus-1987",
+      "users": [
+        {"name": "root", "password": "orpheus-1987"}
+      ],
       "level": 3,
       "ports": [
         {"port": 22, "service": "ssh"}

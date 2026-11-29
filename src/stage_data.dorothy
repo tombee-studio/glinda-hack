@@ -207,6 +207,7 @@ class StageData {
         mck_set_int(inst, "level", jint(m, "level", 1));
         mck_set_str(inst, "links", jcsv(m, "links"));
         mck_set_int(inst, "hidden", jbool(m, "hidden"));
+        mck_set_int(inst, "remote_logs", jbool(m, "remote_logs"));
         mck_set_str(inst, "login_message", jstr(m, "login_message", ""));
 
         // ports: [{"port": 22, "service": "ssh"}] -> "22/ssh" と "22"

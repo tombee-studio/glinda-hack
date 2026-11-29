@@ -39,7 +39,7 @@ make run DOROTHY_DIR=/path/to/dorothy
 最初はチュートリアル（TRAINING）。ボスのメールが 1 通ずつ届き、その指示どおりに操作すると次のメールが届く（全 12 通。件名にもやることが書いてある。`skip` で飛ばしてステージ 1 へ）。
 練習用のネットワーク（自分の PC・ルータ・ターゲット）でひととおりの操作を覚え、クリア後に Enter でステージ 1 が始まる。
 
-ステージ 1 では黒鉄電子（Kurogane Denshi）のメインフレームから Project ORPHEUS のデータを盗み出す。
+ステージ 1 では黒鉄電子（Kurogane Denshi）のメインフレームから Project ORPHEUS のデータを、ステージ 2 では月城ロボティクス（Tsukishiro Robotics）の研究所から Project KAGEROU の設計データを盗み出す（どちらも架空の会社）。
 自分の端末から隣のマシンを見つけて乗っ取り、それを足場に奥へ進む。
 マシンごとに「ハッキング完了条件」があり（例: ログインしてファイルを読む、ログを消す）、`status` で確認できる。条件を満たすと `*** <名前> HACKED ***` と出て図の上で黄色になる。
 **完全にハッキングしたマシンからしか先へ進めない**（`scan` / `probe` / `crack` / `login` は現在地を乗っ取り終えてから）。目的のマシンのハッキングを完了したらクリア。
@@ -85,6 +85,22 @@ make run DOROTHY_DIR=/path/to/dorothy
 自動入力で最短手順を通すと TRACE 約 53% でクリアできる（`rm logs` は gateway で 1 回だけ使用）。
 最短手順は `tools/solution.py` にある。
 
+### ステージ 2（`data/stage2.json`、ネタバレ注意）
+
+```
+192.168.11.3  自分（ボスのメールで依頼が届く）
+  └─ 203.0.113.1  TSUKISHIRO-FW（ルータ、Lv2）rules.txt
+       ├─ 10.20.0.11  RECEPTION（Lv1、ログは遠隔）notice.txt: LAB-GW の root パスワードの規則
+       ├─ 10.20.0.24  HR-PC（Lv2、ログは遠隔）staff.txt: 創業 1991 年、KAGEROU の責任者 mizuki
+       └─ 10.20.0.1   LAB-GW（ルータ、Lv3。root でログインすると完了）
+            └─ 10.30.0.5  MIZUKI-WS（Lv2、ログは遠隔）notes.txt: バックアップサーバーと使い回しのパスワード
+                 └─ 10.30.0.9  BACKUP（Lv3、scan に出ない）kagerou.dat を cat でクリア
+```
+
+新しい要素は `"remote_logs": true` のマシン（ログがログサーバーに送られるので `rm logs` が効かない）。オフィスと研究所の PC はすべてこれで、痕跡を消せるのはファイアウォールと LAB-GW だけ。
+LAB-GW の root パスワード `kagerou-lab-91` は notice.txt の規則と staff.txt の創業年から、BACKUP の `backup` のパスワードは notes.txt（mizuki と同じ）から導く。
+自動入力で最短手順を通すと TRACE 約 43% でクリアできる（`python3 tools/solution.py 2`）。
+
 ## 開発用
 
 - `make shot` — 120 フレーム目の画面を `build/screenshot.bmp` に保存して終了
@@ -92,7 +108,7 @@ make run DOROTHY_DIR=/path/to/dorothy
 - `GH_NOCRT=1 make run` — ブラウン管風の効果を切る
 - `make check` — 下の「右結合」に引っかかる式がないか調べる（何も出なければ OK）
 - `GH_STAGE=1 make run` — 始めるステージを番号で選ぶ（`data/game.json` の `stages` の順。0 = チュートリアル）
-- `GH_STAGE=1 GH_TYPE="$(python3 tools/solution.py)" GH_SCREENSHOT=3240 ./build/glinda-hack` — ステージ 1 を最短手順で通しプレイしてクリア画面を保存（`python3 tools/solution.py --frames` で主な場面のフレーム番号）
+- `GH_STAGE=1 GH_TYPE="$(python3 tools/solution.py)" GH_SCREENSHOT=3380 ./build/glinda-hack` — ステージ 1 を最短手順で通しプレイしてクリア画面を保存（ステージ 2 は `GH_STAGE=2` と `solution.py 2`。`python3 tools/solution.py [1|2] --frames` で主な場面のフレーム番号）
 - `python3 tools/bmp2png.py build/screenshot.bmp out.png [倍率] [x0,y0,x1,y1]` — スクリーンショットを PNG に
 
 画面はゲーム内では 640 x 480 で描き、ウィンドウには `data/game.json` の `"window_scale"` 倍（いまは 1.5 = 960 x 720、0.5〜4、省略時 1）に拡大して出す。マップの位置などはすべて 640 x 480 の座標で書く。スクリーンショットもウィンドウの大きさで保存される。
@@ -105,7 +121,8 @@ make run DOROTHY_DIR=/path/to/dorothy
 ```
 data/game.json          ステージの順番
 data/tutorial.json      チュートリアル（練習用ネットワークと、指示を出すボスのメール）
-data/stage1.json        ステージ 1
+data/stage1.json        ステージ 1（Project ORPHEUS）
+data/stage2.json        ステージ 2（Project KAGEROU）
 scripts/game.mck        ゲームのルール（Munchkin）。scenario game = 進行とコマンド処理
 src/main.dorothy        アプリ・Munchkin ランタイム・Scene の組み立て
 src/json.dorothy        JSON パーサ（ドット区切りのパスで引ける）
@@ -125,7 +142,7 @@ src/strings.dorothy     文字列ユーティリティ（切り出し・trim な
 src/consts.dorothy      画面サイズ・色・スクリプトと data/game.json のパスなどの定数
 tools/gen_font.py       フォントデータの生成スクリプト（グリフはここで編集）
 tools/check_assoc.py    右結合に引っかかる式の検出（make check）
-tools/solution.py       ステージ 1 の最短手順（自動入力用）
+tools/solution.py       ステージ 1 / 2 の最短手順（自動入力用）
 tools/bmp2png.py        スクリーンショットの変換
 lib/                    Glinda / Munchkin へのリンク（make が作る）
 build/                  生成物
@@ -164,6 +181,7 @@ build/                  生成物
     "ports": [{"port": 23, "service": "telnet"}],
     "links": ["m0", "m2", "m3"],   // つながっているマシン（両方に書く）
     "hidden": false,               // true = scan に出ない
+    "remote_logs": false,          // true = ログがログサーバーに送られ、rm logs が効かない
     "login_message": "...",        // ログインしたときに出す（省略可）
     "files": [{"name": "board.txt", "text": "..."}],
     "hack": [{"type": "login"}, {"type": "read", "file": "board.txt"}]  // ハッキング完了条件（省略時はログインだけ）

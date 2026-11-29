@@ -1,0 +1,246 @@
+{
+  "title": "PROJECT KAGEROU",
+  "start": "m0",
+  "intro": [
+    {"wait": 0.5, "text": "Booting system..."},
+    {"wait": 1.0, "text": "Login: NEC_PC-1998"},
+    {"wait": 0.6, "text": "type help for the list of commands."}
+  ],
+  "goal": [
+    {
+      "type": "hacked",
+      "machine": "m6",
+      "label": "steal the KAGEROU design data from Tsukishiro Robotics"
+    }
+  ],
+  "clear": {
+    "title": "ACCESS GRANTED",
+    "message": "*** PROJECT KAGEROU DOWNLOADED ***"
+  },
+  "mails": [
+    {
+      "id": "brief",
+      "from": "BOSS",
+      "subject": "Job: Project KAGEROU",
+      "text": "Good work on ORPHEUS. Next job: Tsukishiro Robotics is building a secret robot, project KAGEROU. The client wants its design data.\nTheir firewall is 203.0.113.1, and it's linked to your PC. Start with: scan\nCareful: their office and lab machines send logs to a log server, so rm logs won't work there. Clean up where you can."
+    },
+    {
+      "id": "office",
+      "from": "BOSS",
+      "when": {"type": "hacked", "machine": "m1"},
+      "subject": "Through the firewall",
+      "text": "You're past the firewall. Their lab sits behind its own gateway, and its root account can't be cracked. Office staff usually know how IT picks passwords."
+    },
+    {
+      "id": "lab",
+      "from": "BOSS",
+      "when": {"type": "hacked", "machine": "m4"},
+      "subject": "Inside the lab",
+      "text": "You're in the lab LAN. Find out who leads KAGEROU and where they keep the data."
+    },
+    {
+      "id": "backup",
+      "from": "BOSS",
+      "when": {"type": "discovered", "machine": "m6"},
+      "subject": "A server that hides",
+      "text": "A backup server that doesn't answer scans. If the design data is anywhere, it's there."
+    },
+    {
+      "id": "heat",
+      "from": "BOSS",
+      "when": {"type": "trace", "min": 60},
+      "subject": "They're onto you",
+      "text": "TRACE is past 60%. Most of their machines log remotely, so you can't wipe much. Stop guessing passwords and finish this."
+    }
+  ],
+  "lans": [
+    {"id": "lan0", "label": "HOME LAN", "x": 24, "y": 18, "w": 100, "h": 122},
+    {"id": "lan1", "label": "TSUKISHIRO OFFICE 10.20.0.0/24", "x": 200, "y": 6, "w": 196, "h": 146},
+    {"id": "lan2", "label": "LAB LAN 10.30.0.0/24", "x": 456, "y": 6, "w": 160, "h": 146}
+  ],
+  "machines": [
+    {
+      "id": "m0",
+      "name": "NEC_PC-1998",
+      "ip": "192.168.11.3",
+      "kind": "pc",
+      "lan": "lan0",
+      "pos": [74, 80],
+      "users": [
+        {"name": "tomoya", "password": ""}
+      ],
+      "level": 1,
+      "ports": [],
+      "links": ["m1"],
+      "files": []
+    },
+    {
+      "id": "m1",
+      "name": "TSUKISHIRO-FW",
+      "ip": "203.0.113.1",
+      "kind": "router",
+      "lan": "",
+      "pos": [160, 80],
+      "users": [
+        {"name": "netadmin", "password": "fw-gate-77"},
+        {"name": "root", "password": "tsukishiro-fw-91", "crackable": false}
+      ],
+      "level": 2,
+      "ports": [
+        {"port": 22, "service": "ssh"}
+      ],
+      "links": ["m0", "m2", "m3", "m4"],
+      "files": [
+        {
+          "name": "rules.txt",
+          "text": "firewall rules\n  allow 10.20.0.0/24 -> any\n  allow 10.30.0.0/24 -> 10.20.0.0/24 via 10.20.0.1 (lab gateway)\n  deny  any -> 10.30.0.0/24"
+        }
+      ],
+      "hack": [
+        {"type": "login"},
+        {
+          "type": "rm_logs",
+          "label": "erase the firewall's logs (rm logs)"
+        }
+      ]
+    },
+    {
+      "id": "m2",
+      "name": "RECEPTION",
+      "ip": "10.20.0.11",
+      "kind": "pc",
+      "lan": "lan1",
+      "pos": [270, 46],
+      "users": [
+        {"name": "reception", "password": "sakura"}
+      ],
+      "level": 1,
+      "ports": [
+        {"port": 23, "service": "telnet"}
+      ],
+      "links": ["m1"],
+      "remote_logs": true,
+      "files": [
+        {
+          "name": "notice.txt",
+          "text": "IT NOTICE\nThe lab gateway (10.20.0.1) root password follows the usual rule:\n  <project name>-lab-<last two digits of our founding year>\nall lower case. Please stop writing it on sticky notes!"
+        }
+      ],
+      "hack": [
+        {"type": "login"},
+        {"type": "read", "file": "notice.txt"}
+      ]
+    },
+    {
+      "id": "m3",
+      "name": "HR-PC",
+      "ip": "10.20.0.24",
+      "kind": "pc",
+      "lan": "lan1",
+      "pos": [270, 120],
+      "users": [
+        {"name": "hr", "password": "hr-0401"}
+      ],
+      "level": 2,
+      "ports": [
+        {"port": 22, "service": "ssh"}
+      ],
+      "links": ["m1"],
+      "remote_logs": true,
+      "files": [
+        {
+          "name": "staff.txt",
+          "text": "TSUKISHIRO ROBOTICS (est. 1991) staff list\n  r.tsukishiro   CEO\n  k.aoi          IT\n  mizuki         lab, project KAGEROU lead\n  t.hayase       lab, motion control"
+        }
+      ],
+      "hack": [
+        {"type": "login"},
+        {"type": "read", "file": "staff.txt"}
+      ]
+    },
+    {
+      "id": "m4",
+      "name": "LAB-GW",
+      "ip": "10.20.0.1",
+      "kind": "router",
+      "lan": "",
+      "pos": [425, 80],
+      "users": [
+        {"name": "root", "password": "kagerou-lab-91"}
+      ],
+      "level": 3,
+      "ports": [
+        {"port": 22, "service": "ssh"}
+      ],
+      "links": ["m1", "m5"],
+      "files": [],
+      "hack": [
+        {
+          "type": "login",
+          "user": "root",
+          "label": "log in as root"
+        }
+      ]
+    },
+    {
+      "id": "m5",
+      "name": "MIZUKI-WS",
+      "ip": "10.30.0.5",
+      "kind": "pc",
+      "lan": "lan2",
+      "pos": [510, 46],
+      "users": [
+        {"name": "mizuki", "password": "hoshizora"}
+      ],
+      "level": 2,
+      "ports": [
+        {"port": 22, "service": "ssh"}
+      ],
+      "links": ["m4", "m6"],
+      "remote_logs": true,
+      "files": [
+        {
+          "name": "notes.txt",
+          "text": "- moved all KAGEROU design data to the backup server 10.30.0.9 (it doesn't answer scans)\n- backup account: backup. same password as my login, I can't remember two\n- review with t.hayase on friday"
+        }
+      ],
+      "hack": [
+        {"type": "login"},
+        {"type": "read", "file": "notes.txt"}
+      ]
+    },
+    {
+      "id": "m6",
+      "name": "BACKUP",
+      "ip": "10.30.0.9",
+      "kind": "pc",
+      "lan": "lan2",
+      "pos": [580, 120],
+      "users": [
+        {"name": "backup", "password": "hoshizora"}
+      ],
+      "level": 3,
+      "ports": [
+        {"port": 22, "service": "ssh"}
+      ],
+      "links": ["m5"],
+      "hidden": true,
+      "remote_logs": true,
+      "login_message": "Backup volume mounted. find the data with ls.",
+      "files": [
+        {
+          "name": "kagerou.dat",
+          "text": "PROJECT KAGEROU  -  DESIGN DATA\n  frame: 1.2m, 38 joints, heat-shimmer camouflage panel\n  ...downloading 1.4MB ... done."
+        }
+      ],
+      "hack": [
+        {"type": "login", "user": "backup"},
+        {
+          "type": "read",
+          "file": "kagerou.dat",
+          "label": "download kagerou.dat (cat it)"
+        }
+      ]
+    }
+  ]
+}

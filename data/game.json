@@ -2,6 +2,7 @@
   "window_scale": 1.5,
   "stages": [
     "data/tutorial.json",
-    "data/stage1.json"
+    "data/stage1.json",
+    "data/stage2.json"
   ]
 }

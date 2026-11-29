@@ -1,5 +1,6 @@
 {
   "title": "TRAINING",
+  "tutorial": true,
   "start": "t0",
   "intro": [
     {"wait": 0.5, "text": "Booting system..."},
@@ -14,54 +15,100 @@
     "message": "*** TRAINING COMPLETE. YOU ARE READY ***"
   },
 
-  "steps": [
+  "mails": [
     {
-      "text": "Welcome. Type a command and press Enter.\nFirst, list the commands: help\n(type skip to skip the training, hint to see this again)",
-      "until": {"type": "command", "name": "help"}
+      "id": "welcome",
+      "from": "BOSS",
+      "subject": "Training 1/12: welcome. type help",
+      "text": "Welcome to the crew. I'll send your orders by mail like this one.\nPress ESC to open your mail, UP/DOWN to pick an older one, and ESC again to close it. You can type while it's open.\nFirst, list the commands: help\n(already know all this? type skip)"
     },
     {
-      "text": "Find machines connected to yours: scan",
-      "until": {"type": "command", "name": "scan"}
+      "id": "scan",
+      "from": "BOSS",
+      "after": "welcome",
+      "when": {"type": "command", "name": "help"},
+      "subject": "Training 2/12: look around. type scan",
+      "text": "Good. Now find the machines connected to yours: scan"
     },
     {
-      "text": "A new machine appeared on the map (a diamond is a router).\nCheck its defenses: probe 192.168.0.1",
-      "until": {"type": "probe", "machine": "t1"}
+      "id": "probe",
+      "from": "BOSS",
+      "after": "scan",
+      "when": {"type": "scan", "machine": "t0"},
+      "subject": "Training 3/12: probe 192.168.0.1",
+      "text": "A new machine appeared on the map. A diamond is a router.\nCheck its defenses: probe 192.168.0.1"
     },
     {
-      "text": "Port 23 is open. Crack its password: crack 192.168.0.1 23",
-      "until": {"type": "crack", "machine": "t1"}
+      "id": "crack",
+      "from": "BOSS",
+      "after": "probe",
+      "when": {"type": "probe", "machine": "t1"},
+      "subject": "Training 4/12: crack 192.168.0.1 23",
+      "text": "Port 23 is open. Crack its password: crack 192.168.0.1 23\nIt takes a few seconds."
     },
     {
-      "text": "Log in with the password you found:\nlogin 192.168.0.1 <password>",
-      "until": {"type": "login", "machine": "t1"}
+      "id": "login",
+      "from": "BOSS",
+      "after": "crack",
+      "when": {"type": "crack", "machine": "t1"},
+      "subject": "Training 5/12: log in",
+      "text": "You have the password. Log in with it:\nlogin 192.168.0.1 <password>"
     },
     {
-      "text": "Logging in is not enough. See what it takes to fully\nhack this machine: status",
-      "until": {"type": "command", "name": "status"}
+      "id": "status",
+      "from": "BOSS",
+      "after": "login",
+      "when": {"type": "login", "machine": "t1"},
+      "subject": "Training 6/12: type status",
+      "text": "You're in, but logging in is not enough. See what it takes to fully hack this machine: status"
     },
     {
-      "text": "List the files here: ls",
-      "until": {"type": "command", "name": "ls"}
+      "id": "ls",
+      "from": "BOSS",
+      "after": "status",
+      "when": {"type": "command", "name": "status"},
+      "subject": "Training 7/12: type ls",
+      "text": "List the files on this machine: ls"
     },
     {
-      "text": "Read the note: cat note.txt",
-      "until": {"type": "read", "machine": "t1", "file": "note.txt"}
+      "id": "note",
+      "from": "BOSS",
+      "after": "ls",
+      "when": {"type": "command", "name": "ls"},
+      "subject": "Training 8/12: cat note.txt",
+      "text": "Read the note: cat note.txt"
     },
     {
-      "text": "Every scan, probe and crack raised TRACE (the gauge\nat the bottom). At 100% you are caught. Erase your\ntraces on this machine: rm logs",
-      "until": {"type": "hacked", "machine": "t1"}
+      "id": "logs",
+      "from": "BOSS",
+      "after": "note",
+      "when": {"type": "read", "machine": "t1", "file": "note.txt"},
+      "subject": "Training 9/12: rm logs",
+      "text": "Every scan, probe and crack raised TRACE (the gauge at the bottom). At 100% you are caught.\nErase your traces on this machine: rm logs"
     },
     {
-      "text": "The router is yours now (yellow on the map). From a\nfully hacked machine you can reach further: scan",
-      "until": {"type": "discovered", "machine": "t2"}
+      "id": "deeper",
+      "from": "BOSS",
+      "after": "logs",
+      "when": {"type": "hacked", "machine": "t1"},
+      "subject": "Training 10/12: scan again",
+      "text": "The router is yours now (yellow on the map). From a fully hacked machine you can reach further: scan"
     },
     {
-      "text": "Its encryption is too strong to crack, but note.txt\nhad the password. login 10.1.0.5 <password>",
-      "until": {"type": "login", "machine": "t2"}
+      "id": "target",
+      "from": "BOSS",
+      "after": "deeper",
+      "when": {"type": "discovered", "machine": "t2"},
+      "subject": "Training 11/12: log in to 10.1.0.5",
+      "text": "That's the target. Its encryption is too strong to crack, but note.txt had the password.\nlogin 10.1.0.5 <password>"
     },
     {
-      "text": "Last step. Check status, then do what it says.",
-      "until": {"type": "hacked", "machine": "t2"}
+      "id": "last",
+      "from": "BOSS",
+      "after": "target",
+      "when": {"type": "login", "machine": "t2"},
+      "subject": "Training 12/12: finish the job",
+      "text": "Last one. Check status, then do what it says."
     }
   ],
 

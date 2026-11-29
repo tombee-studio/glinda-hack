@@ -4,7 +4,7 @@
   "intro": [
     {"wait": 0.5, "text": "Booting system..."},
     {"wait": 1.0, "text": "Login: NEC_PC-1998"},
-    {"wait": 0.6, "text": "You have mail. type: cat memo.txt  (help: help)"}
+    {"wait": 0.6, "text": "type help for the list of commands."}
   ],
   "goal": [
     {
@@ -17,6 +17,35 @@
     "title": "ACCESS GRANTED",
     "message": "*** PROJECT ORPHEUS DOWNLOADED ***"
   },
+  "mails": [
+    {
+      "id": "brief",
+      "from": "BOSS",
+      "subject": "Job: Project ORPHEUS",
+      "text": "Kurogane Denshi hides 'Project ORPHEUS' on its mainframe. Get it for me. Their network is reachable through the BBS host on our LAN. Start with: scan\nLogging in is not enough. 'status' shows what it takes to fully hack a machine, and you can only move on from machines you fully hacked.\nEvery move raises TRACE. 'rm logs' erases your traces on a host you are in (-15%, once each)."
+    },
+    {
+      "id": "inside",
+      "from": "BOSS",
+      "when": {"type": "hacked", "machine": "m3"},
+      "subject": "You're inside Kurogane",
+      "text": "Nice work on the gateway. Behind it is their internal LAN. The mainframe won't answer scans, so look for their routing table. It should tell you where it lives."
+    },
+    {
+      "id": "mainframe",
+      "from": "BOSS",
+      "when": {"type": "discovered", "machine": "m6"},
+      "subject": "That's the mainframe",
+      "text": "That's the box. Their crypto is too strong to crack, so you need the root password. Admins love password policies. Try their mail server."
+    },
+    {
+      "id": "heat",
+      "from": "BOSS",
+      "when": {"type": "trace", "min": 60},
+      "subject": "They're onto you",
+      "text": "TRACE is past 60%. Erase your logs (rm logs) on the hosts you are in before you go any further. If they finish the trace, I never heard of you."
+    }
+  ],
   "lans": [
     {
       "id": "lan0",
@@ -48,12 +77,7 @@
       "level": 1,
       "ports": [],
       "links": ["m1"],
-      "files": [
-        {
-          "name": "memo.txt",
-          "text": "From: an old friend\nKurogane Denshi hides 'Project ORPHEUS' on its\nmainframe. Their network is reachable through the\nBBS host on our LAN. Start with: scan\nLogging in is not enough. 'status' shows what it\ntakes to fully hack a machine, and you can only move\non from machines you fully hacked.\nEvery move raises TRACE. 'rm logs' erases your\ntraces on a host you are in (-15%, once each)."
-        }
-      ]
+      "files": []
     },
     {
       "id": "m1",

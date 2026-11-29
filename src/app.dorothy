@@ -1,9 +1,12 @@
 // GlindaApp を継承し、メインループを差し替える
 //  - キー入力: 文字入力（SDL_TEXTINPUT）と Enter / Backspace を InputState に詰めてゲーム側へ渡す
+//  - ゲームは viewW x viewH（640 x 480）で描き、ウィンドウには zoom 倍で出す
 //  - ブラウン管風の後処理（crt.dorothy）。環境変数 GH_NOCRT があれば無効
 //  - 開発用:
 //      GH_SCREENSHOT=<フレーム>  そのフレームの画面を build/screenshot.bmp に保存して終了
-//      GH_TYPE=<文字列>          キーボードの代わりに 1 文字ずつ入力する（';' は Enter、'#' は Backspace）
+//      GH_TYPE=<文字列>          キーボードの代わりに 1 文字ずつ入力する
+//                                ';' = Enter、'#' = Backspace、'~' = ESC、'^' / '_' = ↑ / ↓
+//  - 終了はウィンドウを閉じる（ESC はメールの表示 / 非表示）
 import "stdlib.h";
 import "string.h";
 import "SDL2/SDL.h";
@@ -19,8 +22,22 @@ func key_escape() -> int { return 27; }
 func key_return() -> int { return 13; }
 func key_kp_enter() -> int { return 1073741912; }
 func key_backspace() -> int { return 8; }
+func key_up() -> int { return 1073741906; }
+func key_down() -> int { return 1073741905; }
+
+
+// 倍率を掛けたウィンドウの大きさ（端数は四捨五入）
+func scale_size(n: int, zoom: double) -> int {
+    var d: double = n;
+    d = (d * zoom) + 0.5;
+    var r: int = d;
+    return r;
+}
 
 class TerminalApp: GlindaApp {
+    var viewW: int;
+    var viewH: int;
+    var zoom: double;
     var frameCount: int;
     var shotFrame: int;
     var crt: CrtRenderer?;
@@ -32,8 +49,12 @@ class TerminalApp: GlindaApp {
     var scriptStart: int;
     var scriptInterval: int;
 
-    constructor(w: int, h: int) {
-        super(w, h);
+    // w x h はゲーム内の大きさ。ウィンドウ（screenWidth x screenHeight）はその zoom 倍
+    constructor(w: int, h: int, zoom: double) {
+        super(scale_size(w, zoom), scale_size(h, zoom));
+        this.viewW = w;
+        this.viewH = h;
+        this.zoom = zoom;
         this.frameCount = 0;
         this.shotFrame = 0;
         this.crt = null;
@@ -44,18 +65,21 @@ class TerminalApp: GlindaApp {
         this.scriptInterval = 4;
     }
 
-    // initSDL の後に呼ぶ
+    // initSDL の後に呼ぶ。CRT が無いときは描画全体を zoom 倍にする
     func enableCrt() {
         let off: string = "GH_NOCRT";
         let v: pointer = getenv(off);
-        if (v != pointer.null) {
-            return 0;
+        if (v == pointer.null) {
+            let c: CrtRenderer = CrtRenderer(this.viewW, this.viewH, this.screenWidth, this.screenHeight);
+            let err: int = c.init(this.renderer);
+            if (err == 0) {
+                this.crt = c;
+                return 0;
+            }
         }
-        let c: CrtRenderer = CrtRenderer(this.screenWidth, this.screenHeight);
-        let err: int = c.init(this.renderer);
-        if (err == 0) {
-            this.crt = c;
-        }
+        var s: float = this.zoom;
+        SDL_RenderSetScale(this.renderer, s, s);
+        SDL_SetRenderDrawBlendMode(this.renderer, 1);   // SDL_BLENDMODE_BLEND（半透明の矩形用）
     }
 
     // 開発用の環境変数を読む
@@ -94,6 +118,15 @@ class TerminalApp: GlindaApp {
         } else if (c == 35) {
             ev[0] = sdl_keydown();
             ev[5] = key_backspace();
+        } else if (c == 126) {
+            ev[0] = sdl_keydown();
+            ev[5] = key_escape();
+        } else if (c == 94) {
+            ev[0] = sdl_keydown();
+            ev[5] = key_up();
+        } else if (c == 95) {
+            ev[0] = sdl_keydown();
+            ev[5] = key_down();
         } else {
             ev[0] = sdl_textinput();
             ev[3] = c;
@@ -164,7 +197,7 @@ class TerminalApp: GlindaApp {
                 if (eventType == sdl_keydown()) {
                     let keycode: int = event[5];
                     if (keycode == key_escape()) {
-                        this.running = 0;
+                        this.input.escape = this.input.escape + 1;
                     }
                     if (keycode == key_return()) {
                         this.input.enter = this.input.enter + 1;
@@ -174,6 +207,12 @@ class TerminalApp: GlindaApp {
                     }
                     if (keycode == key_backspace()) {
                         this.input.backspace = this.input.backspace + 1;
+                    }
+                    if (keycode == key_up()) {
+                        this.input.up = this.input.up + 1;
+                    }
+                    if (keycode == key_down()) {
+                        this.input.down = this.input.down + 1;
                     }
                 }
                 if (eventType == sdl_textinput()) {

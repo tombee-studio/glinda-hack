@@ -1,14 +1,14 @@
 // ============================================================================
 // glinda-hack — game logic, written in Munchkin
 //
-// Stage data (machines, LANs, hack conditions, clear goal, tutorial steps) lives
+// Stage data (machines, LANs, hack conditions, clear goal, mails from the boss) lives
 // in data/*.json. The Dorothy host reads the JSON and creates one instance per
 // machine (named by its "id") before `on start` runs. This script only holds rules.
 //
 // Host -> script: on command(line)  each line the player enters
-//                 game.cur / machine_ids / machine_count / tutorial / step_count
+//                 game.cur / machine_ids / machine_count / tutorial
 // Script -> host: term_print / term_note / term_clear, plus the game.* variables
-//                 below (state, prompt, trace, busy, job_label, job_progress, cur)
+//                 below (state, prompt, trace, busy, job_label, job_progress, cur, unread)
 //                 state "next" asks the host to load the next stage (skip)
 // Host helpers:   get / set / call / word / rest / unquote / pad / len /
 //                 list_count / list_item / list_has / list_drop_last
@@ -39,10 +39,13 @@ scenario game {
     var job_progress: int = 0;       // 0-100
     var found: string = "";          // result of find_ip
     var target: string = "";         // result of resolve
-    var last_cmd: string = "";       // first word of the last command (for tutorial steps)
-    var tutorial: int = 0;           // 1 when the stage has tutorial steps
-    var step: int = 0;               // current tutorial step
-    var step_count: int = 0;
+    var last_cmd: string = "";       // first word of the last command (for "command" conditions)
+    var tutorial: int = 0;           // 1 in the training stage ("tutorial": true)
+    var inbox: string = "";          // ids of the mails received, in order ("welcome,scan")
+    var mail_read: string = "";      // ids of the mails already read
+    var unread: int = 0;             // number of unread mails (the host shows it)
+    var mail_last: string = "";      // id of the newest mail
+                                     // (mails are read in the host's panel, toggled with ESC)
 
     // Boot sequence: the stage's "intro" lines
     on start {
@@ -56,9 +59,7 @@ scenario game {
         }
         call("update_prompt", 0);
         game.state = "play";
-        if (game.tutorial == 1) {
-            call("show_step", 0);
-        }
+        call("check_mail", 0);
     }
 
     // --- subroutines ---------------------------------------------------------
@@ -132,7 +133,7 @@ scenario game {
     }
 
     // After every action: check each machine's hack conditions (machines.<id>.hack),
-    // move the tutorial forward, then check the stage goal
+    // deliver mails whose conditions are met, then check the stage goal
     on after_action(unused) {
         if (game.state == "play") {
             var i: int = 0;
@@ -146,19 +147,7 @@ scenario game {
                 }
                 i += 1;
             }
-            if (game.tutorial == 1) {
-                var going: int = 1;
-                while (going == 1 && game.step < game.step_count) {
-                    if (check("steps." + game.step + ".until", game.cur) == 1) {
-                        game.step += 1;
-                        if (game.step < game.step_count) {
-                            call("show_step", 0);
-                        }
-                    } else {
-                        going = 0;
-                    }
-                }
-            }
+            call("check_mail", 0);
             if (check("goal", game.cur) == 1) {
                 game.state = "clear";
                 term_print("");
@@ -167,9 +156,58 @@ scenario game {
         }
     }
 
-    on show_step(unused) {
-        term_note("[TRAINING " + (game.step + 1) + "/" + game.step_count + "]");
-        term_note(data("steps." + game.step + ".text"));
+    // --- mail from the boss -----------------------------------------------------
+    // Each entry of "mails" arrives once, when its "when" condition holds (no "when" =
+    // at the start) and the mail named by "after" has already arrived.
+
+    on check_mail(unused) {
+        var n: int = data_count("mails");
+        var i: int = 0;
+        while (i < n) {
+            var id: string = data("mails." + i + ".id");
+            if (list_has(game.inbox, id) == 0) {
+                var ok: int = 1;
+                var after: string = data("mails." + i + ".after");
+                if (after != "" && list_has(game.inbox, after) == 0) {
+                    ok = 0;
+                }
+                if (ok == 1 && data_count("mails." + i + ".when") > 0) {
+                    if (check("mails." + i + ".when", game.cur) == 0) {
+                        ok = 0;
+                    }
+                }
+                if (ok == 1) {
+                    call("deliver_mail", id);
+                }
+            }
+            i += 1;
+        }
+    }
+
+    on deliver_mail(id) {
+        if (game.inbox == "") {
+            game.inbox = id;
+        } else {
+            game.inbox = game.inbox + "," + id;
+        }
+        game.unread += 1;
+        game.mail_last = id;
+        term_note("New mail from " + data("mails." + id + ".from") + ": " + data("mails." + id + ".subject"));
+        if (game.mail_read == "") {
+            term_note("  (press ESC to read your mail)");
+        }
+    }
+
+    // The host calls this when the mail panel (ESC) shows a mail
+    on mail_opened(id) {
+        if (list_has(game.inbox, id) == 1 && list_has(game.mail_read, id) == 0) {
+            if (game.mail_read == "") {
+                game.mail_read = id;
+            } else {
+                game.mail_read = game.mail_read + "," + id;
+            }
+            game.unread -= 1;
+        }
     }
 
     // --- command dispatch ----------------------------------------------------
@@ -216,11 +254,10 @@ scenario game {
             term_print("  rm logs                erase your traces here (-15% TRACE)");
             term_print("  echo <text> / clear / help");
             if (game.tutorial == 1) {
-                term_print("  hint / skip            show the training step again / skip training");
+                term_print("  skip                   skip the training");
             }
+            term_print("ESC opens / closes mail from the boss (UP/DOWN to choose).");
             term_print("every scan, probe, crack and failed login raises TRACE.");
-        } else if (cmd == "hint" && game.tutorial == 1) {
-            call("show_step", 0);
         } else if (cmd == "skip" && game.tutorial == 1) {
             term_clear();
             game.state = "next";

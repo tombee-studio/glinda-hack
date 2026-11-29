@@ -5,17 +5,26 @@ class InputState {
     var typed: string;      // このフレームに入力された文字（ASCII のみ）
     var enter: int;         // Enter が押された回数
     var backspace: int;     // Backspace が押された回数
+    var up: int;            // ↑ が押された回数
+    var down: int;          // ↓ が押された回数
+    var escape: int;        // ESC が押された回数
 
     constructor() {
         this.typed = "";
         this.enter = 0;
         this.backspace = 0;
+        this.up = 0;
+        this.down = 0;
+        this.escape = 0;
     }
 
     func clear() {
         this.typed = "";
         this.enter = 0;
         this.backspace = 0;
+        this.up = 0;
+        this.down = 0;
+        this.escape = 0;
     }
 
     func addText(t: string) {

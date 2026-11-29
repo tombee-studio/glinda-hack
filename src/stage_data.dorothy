@@ -2,7 +2,7 @@
 // 条件（マシンのハッキング完了条件・ステージのクリア条件・チュートリアルの進行条件）もここで判定する。
 //
 //   data/game.json          { "stages": ["data/tutorial.json", "data/stage1.json"] }
-//   data/<stage>.json       マシン・LAN・クリア条件・（チュートリアルなら steps）
+//   data/<stage>.json       マシン・LAN・クリア条件・ボスからのメール（"tutorial": true ならチュートリアル）
 //
 // スクリプトから呼べる関数:
 //   data(path)              ステージ JSON の値（文字列 / 数値。無ければ ""）例: data("clear.message")
@@ -10,13 +10,14 @@
 //   check(path, machine)    条件を満たしていれば 1。machine は "machine" を省いた条件の対象
 //   report(path, machine)   条件の一覧を "  [x] log in" のような行にしたもの
 //
-// 条件の書き方（配列はすべて満たせば成立）:
+// 条件（マシンの "hack"・ステージの "goal"・メールの "when"。配列はすべて満たせば成立）:
 //   {"type": "login"}                     ログインしたことがある
 //   {"type": "read", "file": "a.txt"}     cat で読んだ
 //   {"type": "rm_logs"}                   rm logs でログを消した
 //   {"type": "crack"} / {"type": "probe"} / {"type": "scan"}   そのマシンに対して / から実行した
 //   {"type": "discovered"} / {"type": "hacked"}               見つけた / ハッキングを完了した
 //   {"type": "command", "name": "help"}   直前に実行したコマンド（チュートリアル用）
+//   {"type": "trace", "min": 60}          TRACE が min 以上（"max" で以下）
 //   {"type": "all", "of": [...]} / {"type": "any", "of": [...]}
 //   どれも "machine": "m3" で対象を指定でき、"label" で status に出す説明を変えられる
 import "stdio.h";
@@ -75,6 +76,21 @@ func jcsv(obj: JsonValue, key: string) -> string {
         i = i + 1;
     }
     return out;
+}
+
+// data/game.json の "window_scale"（ウィンドウの倍率）を百分率で（1.5 -> 150）。
+// 無い・読めないときは 100、範囲は 50〜400。
+// dist/dorothy では -> double の関数（メソッドでないもの）が小数部を捨てるので、整数で返す
+func read_window_scale_pct(path: string) -> int {
+    let root: JsonValue? = json_parse_file(path);
+    if (root == null) { return 100; }
+    let v: JsonValue? = root.get("window_scale");
+    if (v == null) { return 100; }
+    var d: double = (v.num * 100.0) + 0.5;
+    var pct: int = d;
+    if (pct < 50) { pct = 50; }
+    if (pct > 400) { pct = 400; }
+    return pct;
 }
 
 class StageData {
@@ -174,13 +190,7 @@ class StageData {
         mck_set_str(g, "cur", start);
         mck_set_str(g, "machine_ids", ids);
         mck_set_int(g, "machine_count", count);
-        var steps: int = 0;
-        let stepsV: JsonValue? = st.get("steps");
-        if (stepsV != null) { steps = stepsV.items.length; }
-        var tut: int = 0;
-        if (steps > 0) { tut = 1; }
-        mck_set_int(g, "tutorial", tut);
-        mck_set_int(g, "step_count", steps);
+        mck_set_int(g, "tutorial", jbool(st, "tutorial"));
         return 1;
     }
 
@@ -277,6 +287,22 @@ class StageData {
         }
     }
 
+    // "mails" の中から id のメールを探す（文字列を作らないので毎フレーム呼んでよい）
+    func mailById(id: string) -> JsonValue? {
+        let mails: JsonValue? = this.stage.get("mails");
+        if (mails == null) { return null; }
+        var i: int = 0;
+        while (i < mails.items.length) {
+            let m: JsonValue = mails.items[i];
+            let mid: JsonValue? = m.get("id");
+            if (mid != null) {
+                if (mid.str == id) { return m; }
+            }
+            i = i + 1;
+        }
+        return null;
+    }
+
     // ---- 条件 ----
 
     func varInt(id: string, key: string) -> int {
@@ -294,6 +320,14 @@ class StageData {
         if (v == null) { return ""; }
         let s: string = v.asString();
         return s;
+    }
+
+    func varNum(id: string, key: string) -> double {
+        let inst: MunchkinInstance? = this.rt.findInstance(id);
+        if (inst == null) { return 0.0; }
+        let v: MunchkinValue? = inst.getVar(key);
+        if (v == null) { return 0.0; }
+        return v.asNumber();
     }
 
     func warnOnce(msg: string) {
@@ -359,6 +393,18 @@ class StageData {
             }
             return 0;
         }
+        if (t == "trace") {
+            let tr: double = this.varNum("game", "trace");
+            let minV: JsonValue? = c.get("min");
+            if (minV != null) {
+                if (tr < minV.num) { return 0; }
+            }
+            let maxV: JsonValue? = c.get("max");
+            if (maxV != null) {
+                if (tr > maxV.num) { return 0; }
+            }
+            return 1;
+        }
         if (t == "command") {
             let want2: string = jstr(c, "name", "");
             let last: string = this.varStr("game", "last_cmd");
@@ -402,6 +448,7 @@ class StageData {
             return s4;
         }
         if (t == "any") { return "one of several ways"; }
+        if (t == "trace") { return "TRACE condition"; }
         return t;
     }
 

@@ -1,4 +1,4 @@
-// 画面下の追跡ゲージと、クリア / ゲームオーバーの表示（値は GameView 経由でスクリプトから読む）
+// 画面下の追跡ゲージとメールの通知、クリア / ゲームオーバーの表示（値は GameView 経由でスクリプトから読む）
 import "font.dorothy";
 import "game_view.dorothy";
 
@@ -74,6 +74,41 @@ class TraceGaugeComponent: Component {
         let nx: int = bx + bw + this.font.advance();
         let nw: int = this.font.drawNumber(ren, pct, nx, this.y, r, g, b);
         this.font.drawChar(ren, 37, nx + nw, this.y, r, g, b);
+
+        this.drawMail(ren, bx + bw + 50, this.y);
+    }
+
+    // 封筒と未読の数。未読があるあいだは黄色で点滅する
+    func drawMail(ren: pointer, x: int, y: int) {
+        let n: int = this.game.unread;
+        var r: int = 60;
+        var g: int = 80;
+        var b: int = 170;
+        if (n > 0) {
+            if ((this.frame / 20) % 2 == 0) {
+                r = 230;
+                g = 200;
+                b = 50;
+            } else {
+                r = 150;
+                g = 130;
+                b = 40;
+            }
+        }
+        // 封筒（11 x 8）: 外枠とふたの V 字
+        glinda_draw_rect(ren, x, y - 1, 11, 1, r, g, b, 255);
+        glinda_draw_rect(ren, x, y + 6, 11, 1, r, g, b, 255);
+        glinda_draw_rect(ren, x, y - 1, 1, 8, r, g, b, 255);
+        glinda_draw_rect(ren, x + 10, y - 1, 1, 8, r, g, b, 255);
+        var k: int = 0;
+        while (k < 5) {
+            glinda_draw_rect(ren, x + 1 + k, y + k, 1, 1, r, g, b, 255);
+            glinda_draw_rect(ren, (x + 9) - k, y + k, 1, 1, r, g, b, 255);
+            k = k + 1;
+        }
+        if (n > 0) {
+            this.font.drawNumber(ren, n, x + 15, y, r, g, b);
+        }
     }
 }
 

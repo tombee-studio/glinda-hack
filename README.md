@@ -2,7 +2,7 @@
 
 レトロ PC の端末を舞台に、ネットワーク上のマシンをハッキングで乗っ取っていく 2D ゲーム。
 [Dorothy](https://github.com/tombee-studio/dorothy) の Glinda Framework（SDL2）で作る。
-ゲームのルールは Munchkin（`.mck`）スクリプト `scripts/game.mck`、ステージ（マシン・LAN・ハッキング完了条件・クリア条件・チュートリアル）は `data/*.json` に書き、Dorothy 側は JSON の読み込み・描画・入力とホスト関数を受け持つ。
+ゲームのルールは Munchkin（`.mck`）スクリプト `scripts/game.mck`、ステージ（マシン・LAN・ハッキング完了条件・クリア条件・ボスからのメール）は `data/*.json` に書き、Dorothy 側は JSON の読み込み・描画・入力とホスト関数を受け持つ。
 
 仕様書: https://claude.ai/artifact/Tdh3mW3SxbkYds4VnC3FE3
 
@@ -25,14 +25,18 @@ dorothy リポジトリが別の場所にある場合:
 make run DOROTHY_DIR=/path/to/dorothy
 ```
 
-ESC かウィンドウを閉じると終了する。スクリプトを相対パスで読むので、プロジェクトのフォルダから起動する。
+ウィンドウを閉じると終了する（ESC はメールの表示 / 非表示）。スクリプトを相対パスで読むので、プロジェクトのフォルダから起動する。
 `scripts/game.mck` や `data/*.json` を書き換えただけならビルドし直さなくてよい（起動時とステージの開始時に読み込む）。
 
 ## 遊べること（現時点）
 
 起動ログのあとプロンプトにコマンドを打てる。操作はキーボードのみ（マウスは使わない）。英数字・記号（ASCII）のみ入力でき、日本語入力はオフにしておく。
 
-最初はチュートリアル（TRAINING）。黄色の案内に従ってコマンドを打つと 1 段ずつ進む（全 12 段。`hint` で案内をもう一度、`skip` で飛ばしてステージ 1 へ）。
+指示はボス（BOSS）からメールで届く。届くと端末に黄色で `New mail from BOSS: <件名>` と出て、画面右下の封筒に未読の数が点滅する。
+**ESC** で画面下（ネットワーク図の場所）にメールのタブが開き、もう一度 ESC で閉じる。左に一覧、右に選んでいるメール。背景は半透明で、後ろのネットワーク図が透けて見える（不透明度は `src/mail_panel.dorothy` の `mail_panel_alpha()`）。開いたときは一番新しい未読を表示し、開いている間は ↑ / ↓ で前のメールを選べる。表示したメールは既読になる。
+開いたままでもコマンドは打てる。ステージが変わる / やり直すと閉じる。
+
+最初はチュートリアル（TRAINING）。ボスのメールが 1 通ずつ届き、その指示どおりに操作すると次のメールが届く（全 12 通。件名にもやることが書いてある。`skip` で飛ばしてステージ 1 へ）。
 練習用のネットワーク（自分の PC・ルータ・ターゲット）でひととおりの操作を覚え、クリア後に Enter でステージ 1 が始まる。
 
 ステージ 1 では黒鉄電子（Kurogane Denshi）のメインフレームから Project ORPHEUS のデータを盗み出す。
@@ -53,7 +57,8 @@ ESC かウィンドウを閉じると終了する。スクリプトを相対パ�
 | `ls` / `cat <file>` | 現在地のファイル一覧 / 中身を読む。手がかりや隠れた IP が書いてある | 0 |
 | `rm logs` | 現在地に残った自分の痕跡を消す（自分の端末以外、各マシン 1 回） | -15% |
 | `status` | 現在地のハッキング完了条件（`[x]` / `[ ]`）とステージの目的 | 0 |
-| `hint` / `skip` | チュートリアルのみ。案内をもう一度 / チュートリアルを飛ばす | 0 |
+| `skip` | チュートリアルのみ。チュートリアルを飛ばす | 0 |
+| （ESC） | ボスからのメールを開く / 閉じる（↑ / ↓ で選ぶ） | 0 |
 | `echo <text>` / `help` / `clear` | 出力 / 一覧 / 画面を消す | 0 |
 
 `probe` / `crack` / `login` は現在地と直接つながっているマシンにしか使えない。scan に出ない隠れたマシンも、IP を知っていてつながっていれば直接指定できる。
@@ -61,7 +66,7 @@ ESC かウィンドウを閉じると終了する。スクリプトを相対パ�
 ### ステージ 1（`data/stage1.json`、ネタバレ注意）
 
 ```
-192.168.11.3  自分（memo.txt）
+192.168.11.3  自分（最初にボスのメールで依頼が届く）
   └─ 192.168.11.8  BBS（Lv1）board.txt: FM-TOWNS のパスワードの噂、ゲートウェイの IP
        ├─ 192.168.11.21  FM-TOWNS（Lv1）diary.txt: 創業年 1987
        └─ 172.16.0.1     KUROGANE-GW（Lv2）routes.txt: 社内の IP と隠れたメインフレーム
@@ -79,12 +84,14 @@ ESC かウィンドウを閉じると終了する。スクリプトを相対パ�
 ## 開発用
 
 - `make shot` — 120 フレーム目の画面を `build/screenshot.bmp` に保存して終了
-- `make shot FRAME=300 TYPE="echo 'Hello, World!';"` — キーボードの代わりに TYPE を 1 文字ずつ入力（`;` は Enter、`#` は Backspace）。入力は SDL のイベントとして積むので、本物のキー入力と同じ経路を通る
+- `make shot FRAME=300 TYPE="echo 'Hello, World!';"` — キーボードの代わりに TYPE を 1 文字ずつ入力（`;` は Enter、`#` は Backspace、`~` は ESC、`^` / `_` は ↑ / ↓）。入力は SDL のイベントとして積むので、本物のキー入力と同じ経路を通る
 - `GH_NOCRT=1 make run` — ブラウン管風の効果を切る
 - `make check` — 下の「右結合」に引っかかる式がないか調べる（何も出なければ OK）
 - `GH_STAGE=1 make run` — 始めるステージを番号で選ぶ（`data/game.json` の `stages` の順。0 = チュートリアル）
 - `GH_STAGE=1 GH_TYPE="$(python3 tools/solution.py)" GH_SCREENSHOT=3240 ./build/glinda-hack` — ステージ 1 を最短手順で通しプレイしてクリア画面を保存（`python3 tools/solution.py --frames` で主な場面のフレーム番号）
 - `python3 tools/bmp2png.py build/screenshot.bmp out.png [倍率] [x0,y0,x1,y1]` — スクリーンショットを PNG に
+
+画面はゲーム内では 640 x 480 で描き、ウィンドウには `data/game.json` の `"window_scale"` 倍（いまは 1.5 = 960 x 720、0.5〜4、省略時 1）に拡大して出す。マップの位置などはすべて 640 x 480 の座標で書く。スクリーンショットもウィンドウの大きさで保存される。
 
 ブラウン管風の歪み（樽型の湾曲・周辺減光・RGB のにじみ・走査線・流れる横線・ちらつき）は `src/crt.dorothy` の `CrtRenderer` が掛けている。
 強さはコンストラクタの `curvature` / `vignette` / `aberration` / `scanlineAlpha` で調整できる。
@@ -93,7 +100,7 @@ ESC かウィンドウを閉じると終了する。スクリプトを相対パ�
 
 ```
 data/game.json          ステージの順番
-data/tutorial.json      チュートリアル（練習用ネットワークと steps）
+data/tutorial.json      チュートリアル（練習用ネットワークと、指示を出すボスのメール）
 data/stage1.json        ステージ 1
 scripts/game.mck        ゲームのルール（Munchkin）。scenario game = 進行とコマンド処理
 src/main.dorothy        アプリ・Munchkin ランタイム・Scene の組み立て
@@ -103,7 +110,8 @@ src/mck_funcs.dorothy   スクリプトから呼ぶホスト関数（term_print 
 src/game_view.dorothy   スクリプトの game.* とマシンの状態、ステージの図を描画用に読む
 src/terminal.dorothy    端末の表示と行編集（Enter でスクリプトの on command(line) へ渡す）
 src/network_view.dorothy ネットワーク図（LAN の枠・ルータ・マシン・線）
-src/hud.dorothy         追跡ゲージと、クリア / ゲームオーバーの表示
+src/hud.dorothy         追跡ゲージと未読メールの封筒、クリア / ゲームオーバーの表示
+src/mail_panel.dorothy  ボスからのメール（ESC でネットワーク図の場所に半透明のタブで出す / しまう）
 src/app.dorothy         TerminalApp（GlindaApp を継承してメインループを差し替え、キー入力を渡す）
 src/input.dorothy       InputState（1 フレーム分の入力文字・Enter・Backspace）
 src/crt.dorothy         ブラウン管風の後処理（SDL_RenderGeometry で歪ませる）
@@ -123,7 +131,7 @@ build/                  生成物
 
 ## ステージの JSON
 
-`data/game.json` の `stages` に並べた順に遊ぶ。1 ステージ = 1 ファイル:
+`data/game.json` の `stages` に並べた順に遊ぶ（`window_scale` はウィンドウの倍率）。1 ステージ = 1 ファイル:
 
 ```jsonc
 {
@@ -132,7 +140,13 @@ build/                  生成物
   "intro": [{"wait": 0.5, "text": "Booting system..."}],   // 起動ログ（wait 秒待ってから出す）
   "goal":  [{"type": "hacked", "machine": "m6", "label": "..."}],  // クリア条件
   "clear": {"title": "ACCESS GRANTED", "message": "*** ... ***"},  // クリア時の表示
-  "steps": [{"text": "...", "until": {条件}}],      // あればチュートリアル（黄色の案内を順に出す）
+  "tutorial": false,                               // true = チュートリアル（skip が使える）
+  "mails": [{                                      // ボスからのメール（上から順に調べる）
+    "id": "inside", "from": "BOSS",
+    "after": "brief",                              // このメールが届いた後でないと届かない（省略可）
+    "when": {"type": "hacked", "machine": "m3"},   // 届く条件（省略すると開始時に届く）
+    "subject": "You're inside Kurogane", "text": "..."   // 本文はパネルの幅で折り返す
+  }],
   "lans":  [{"id": "lan0", "label": "HOME LAN ...", "x": 48, "y": 6, "w": 204, "h": 146}],
   "machines": [{
     "id": "m1", "name": "PC-9821", "ip": "192.168.11.8",
@@ -150,7 +164,7 @@ build/                  生成物
 }
 ```
 
-条件（`hack` / `goal` / `steps[].until`。配列はすべて満たせば成立）:
+条件（`hack` / `goal` / `mails[].when`。配列はすべて満たせば成立）:
 
 | type | 成立するとき |
 | --- | --- |
@@ -160,9 +174,10 @@ build/                  生成物
 | `crack` / `probe` / `scan` | そのマシンを crack / probe した、そのマシンから scan した |
 | `discovered` / `hacked` | 見つけた / ハッキングを完了した |
 | `command`（`name`） | 直前に打ったコマンド（チュートリアル用） |
+| `trace`（`min` / `max`） | TRACE が min 以上 / max 以下 |
 | `all` / `any`（`of`） | 中の条件をすべて / どれか満たす |
 
-どの条件も `"machine": "<id>"` で対象を指定できる（省略時は `hack` ならそのマシン、`goal` / `until` なら現在地）。`"label"` を付けると `status` の説明文を変えられる。
+どの条件も `"machine": "<id>"` で対象を指定できる（省略時は `hack` ならそのマシン、`goal` / `when` なら現在地）。`"label"` を付けると `status` の説明文を変えられる。
 JSON の読み込みと条件の判定は `src/stage_data.dorothy`。書き間違い（構文エラー）は行番号付きで標準出力に出る。
 
 ## スクリプト（Munchkin）とホストのやりとり
@@ -171,7 +186,8 @@ JSON の読み込みと条件の判定は `src/stage_data.dorothy`。書き間�
 - ホスト → スクリプト: Enter で `on command(line)` を呼ぶ（`rt.triggerHandlers`）。クリア / ゲームオーバー後の Enter は次の / 同じステージを読み直す
 - スクリプト → ホスト: `term_print(text)` / `term_note(text)`（黄色）/ `term_clear()` で端末に出力。表示に使う値は `game.*` 変数（`state` / `prompt` / `trace` / `busy` / `job_label` / `job_progress` / `cur`）と各マシンの `ip` / `discovered` / `owned` をホストが毎フレーム読む。`game.state = "next"` で次のステージへ（`skip`）
 - ステージの JSON はスクリプトから `data(path)` / `data_count(path)` で読み、条件は `check(path, machine)`、`status` の一覧は `report(path, machine)` で得る（パスは `"machines.m3.hack"` のようにドット区切り。配列は番号か要素の `id` で引く）
-- 毎回のコマンドの後（と crack の完了時）に `on after_action` が、各マシンのハッキング完了条件 → チュートリアルの進行 → ステージのクリア条件の順に調べる
+- 毎回のコマンドの後（と crack の完了時）に `on after_action` が、各マシンのハッキング完了条件 → 届くメール（`on check_mail`）→ ステージのクリア条件の順に調べる
+- メールの状態はスクリプトの `game.inbox`（届いた id）/ `game.mail_read` / `game.unread` にある。ESC で開くパネル（`src/mail_panel.dorothy`）はそれを読んで表示し、表示したメールを `on mail_opened(id)` で既読にする
 - Munchkin に無いものはホスト関数で補っている: 名前を組み立てた参照（`get("m" + i + ".ip")` / `set`）、サブルーチン（`call("find_ip", ip)` で `on find_ip(ip)` を実行し、結果は `game.found` などで返す）、文字列操作（`word` / `rest` / `unquote` / `pad` / `len` / `list_*`）
 
 ## Munchkin で気をつけること
@@ -189,3 +205,4 @@ JSON の読み込みと条件の判定は `src/stage_data.dorothy`。書き間�
 - 関数呼び出しの結果同士を直接 `+` でつなぐと文字列が壊れる（`f() + g()`）。一度変数に受けてから連結する
 - 文字列は解放されないので、毎フレーム新しい文字列を作らない（部分描画は `drawTextRange` を使う）
 - `4278190080` のような int の範囲を超える整数リテラルはコンパイルエラーになる（掛け算で作る）
+- クラスの外の関数で `-> double` / `-> float` を返すと、小数部が捨てられる（i64 として返る。dorothy#115）。メソッドは問題ない。小数を返したいときはメソッドにするか、`read_window_scale_pct` のように整数（百分率など）で返す

@@ -1,7 +1,10 @@
 // 定数（Dorothy にはグローバル定数が無いため関数で返す）
 
+// ゲーム内の座標系（描画はすべてこの大きさで行う）
 func screen_width() -> int { return 640; }
 func screen_height() -> int { return 480; }
+
+// ウィンドウの倍率は data/game.json の "window_scale"（ゲームは 640 x 480 で描き、最後に拡大して出す）
 
 // 背景: 動画の CRT 画面の濃い青
 func bg_r() -> int { return 18; }

@@ -1,9 +1,9 @@
 // ブラウン管（CRT）風の後処理
-//  1. Scene をいったんテクスチャ（target）に描く
-//  2. target を格子メッシュに貼り、SDL_RenderGeometry で樽型に歪ませて画面へ描く
+//  1. Scene をいったんテクスチャ（target、ゲーム内の大きさ）に描く
+//  2. target を格子メッシュに貼り、SDL_RenderGeometry で樽型に歪ませてウィンドウの大きさで描く
 //     - 頂点色で周辺を暗くする（ビネット）
 //     - R / G / B を左右に少しずらして加算合成する（色にじみ）
-//  3. 歪ませた後の画面に走査線を重ねる
+//  3. 歪ませた後の画面に走査線を重ねる（ウィンドウ 2 行ごと = ゲームの 1 ドットごと）
 //  流れる明るい線は target に描くので、画面の湾曲に沿って曲がる。
 import "stdlib.h";
 import "string.h";
@@ -13,8 +13,10 @@ import "SDL2/SDL.h";
 func crt_vertex_bytes() -> int { return 20; }
 
 class CrtRenderer {
-    var width: int;
+    var width: int;       // target（ゲーム内）の大きさ
     var height: int;
+    var outW: int;        // ウィンドウの大きさ
+    var outH: int;
     var target: pointer;
     var cols: int;
     var rows: int;
@@ -27,12 +29,14 @@ class CrtRenderer {
     // 調整用パラメータ
     var curvature: double;    // 樽型の強さ（0 で平面）
     var vignette: double;     // 四隅の暗さ（0〜1）
-    var aberration: double;   // R と B のずれ（ピクセル）
+    var aberration: double;   // R と B のずれ（ゲーム内のピクセル）
     var scanlineAlpha: int;   // 走査線の濃さ（0〜255）
 
-    constructor(w: int, h: int) {
+    constructor(w: int, h: int, outW: int, outH: int) {
         this.width = w;
         this.height = h;
+        this.outW = outW;
+        this.outH = outH;
         this.target = pointer.null;
         this.cols = 32;
         this.rows = 24;
@@ -59,9 +63,13 @@ class CrtRenderer {
         SDL_SetTextureBlendMode(this.target, 2);   // SDL_BLENDMODE_ADD
         SDL_SetRenderDrawBlendMode(ren, 1);        // SDL_BLENDMODE_BLEND（半透明の矩形用）
 
-        this.meshR = this.buildMesh(this.aberration, 1, 0, 0);
+        // ずれはウィンドウのピクセルに直す
+        var scale: double = this.outW;
+        scale = scale / this.width;
+        let ab: double = this.aberration * scale;
+        this.meshR = this.buildMesh(ab, 1, 0, 0);
         this.meshG = this.buildMesh(0.0, 0, 1, 0);
-        this.meshB = this.buildMesh(0.0 - this.aberration, 0, 0, 1);
+        this.meshB = this.buildMesh(0.0 - ab, 0, 0, 1);
         return 0;
     }
 
@@ -94,8 +102,8 @@ class CrtRenderer {
         let r2: double = nx * nx + ny * ny;
         let k: double = this.curvature;
         let shrink: double = ((1.0 - k * r2) / (1.0 - k)) * 0.97;
-        let sx: double = (nx * shrink + 1.0) * 0.5 * this.width + dx;
-        let sy: double = (ny * shrink + 1.0) * 0.5 * this.height;
+        let sx: double = (nx * shrink + 1.0) * 0.5 * this.outW + dx;
+        let sy: double = (ny * shrink + 1.0) * 0.5 * this.outH;
 
         // ビネット: 四隅 (r2 = 2) で 1 - vignette まで暗くする
         var bright: double = 1.0 - this.vignette * r2 * r2 * 0.25;
@@ -165,10 +173,10 @@ class CrtRenderer {
         SDL_RenderGeometry(ren, this.target, this.meshG, this.vertexCount, pointer.null, 0);
         SDL_RenderGeometry(ren, this.target, this.meshB, this.vertexCount, pointer.null, 0);
 
-        // 走査線: 2 行ごとに暗い線
+        // 走査線: ウィンドウの 2 行ごとに暗い線
         var y: int = 1;
-        while (y < this.height) {
-            glinda_draw_rect(ren, 0, y, this.width, 1, 0, 0, 0, this.scanlineAlpha);
+        while (y < this.outH) {
+            glinda_draw_rect(ren, 0, y, this.outW, 1, 0, 0, 0, this.scanlineAlpha);
             y = y + 2;
         }
     }

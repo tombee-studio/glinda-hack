@@ -16,9 +16,13 @@ import "game_view.dorothy";
 import "terminal.dorothy";
 import "network_view.dorothy";
 import "hud.dorothy";
+import "mail_panel.dorothy";
 
 func main() -> int {
-    let app: TerminalApp = TerminalApp(screen_width(), screen_height());
+    // ウィンドウの倍率は data/game.json で決める（ウィンドウを作る前に読む）
+    var zoom: double = read_window_scale_pct(game_data_path());
+    zoom = zoom / 100.0;
+    let app: TerminalApp = TerminalApp(screen_width(), screen_height(), zoom);
     app.readDevEnv(120);
     let title: string = "glinda-hack";
     let err: int = app.initSDL(title);
@@ -74,6 +78,13 @@ func main() -> int {
     let gaugeEntity: Entity = Entity();
     gaugeEntity.addComponent(gauge);
     scene.addEntity(gaugeEntity);
+
+    // ボスからのメール（ESC でネットワーク図の場所に出す / しまう）
+    let mailPanel: MailPanelComponent = MailPanelComponent(gameView, data, font, 36, map_y() - 6, 568, 164);
+    mailPanel.setInputState(app.input);
+    let mailEntity: Entity = Entity();
+    mailEntity.addComponent(mailPanel);
+    scene.addEntity(mailEntity);
 
     // クリア / ゲームオーバー（最後に描くので一番手前）
     let endScreen: EndScreenComponent = EndScreenComponent(gameView, bigFont, font, screen_width(), screen_height());

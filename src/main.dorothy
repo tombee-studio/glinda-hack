@@ -1,15 +1,18 @@
 // glinda-hack: レトロ PC 端末のハッキングゲーム
+//
+// ゲームのロジックとステージは Munchkin スクリプト（scripts/game.mck）にある。
+// Dorothy 側はメインループ・入力・描画（端末 / アイコン / 追跡ゲージ / ブラウン管風の効果）と、
+// スクリプトから呼べるホスト関数（src/mck_funcs.dorothy）を受け持つ。
 import "stdio.h";
 import "string.h";
 import "SDL2/SDL.h";
-import "../lib/glinda.dorothy";
+import "../lib/munchkin.dorothy";
 import "consts.dorothy";
-import "components.dorothy";
-import "terminal.dorothy";
 import "app.dorothy";
-import "machine.dorothy";
+import "mck_funcs.dorothy";
+import "game_view.dorothy";
+import "terminal.dorothy";
 import "network_view.dorothy";
-import "game.dorothy";
 import "hud.dorothy";
 
 func main() -> int {
@@ -24,40 +27,59 @@ func main() -> int {
     app.enableCrt();
 
     let scene: Scene = Scene();
-
-    let game: Game = Game();
     let font: BitmapFont = BitmapFont(font_scale());
     let bigFont: BitmapFont = BitmapFont(3);
 
-    // 端末（起動ログ → プロンプト → コマンド）
-    let term: TerminalComponent = TerminalComponent(font, game, log_area_x(), log_area_y(), log_max_lines(), input_max_chars());
-    term.setInputState(app.input);
-    term.queueBoot("Booting system...", 30);
-    term.queueBoot("Login: NEC_PC-1998", 60);
-    term.queueBoot("You have mail. type: cat memo.txt  (help: help)", 40);
-    term.refreshPrompt();
+    // Munchkin ランタイム。標準コマンド（@wait など）とゲーム用のホスト関数を登録する
+    let rt: MunchkinRuntime = MunchkinRuntime(scene);
+    registerGlindaStandardPack(rt);
+    let sink: TerminalSink = TerminalSink();
+    register_game_functions(rt, sink);
 
+    // 毎フレーム rt.stepFrame() を回す（一番先に更新する）
+    let bridge: MunchkinBridgeComponent = MunchkinBridgeComponent(rt);
+    let bridgeEntity: Entity = Entity();
+    bridgeEntity.addComponent(bridge);
+    scene.addEntity(bridgeEntity);
+
+    // スクリプトの状態を描画用に読む
+    let gameView: GameView = GameView(rt, script_path());
+    let gameEntity: Entity = Entity();
+    gameEntity.addComponent(gameView);
+    scene.addEntity(gameEntity);
+
+    // 端末（表示と行編集。コマンドはスクリプトへ渡す）
+    let term: TerminalComponent = TerminalComponent(font, gameView, log_area_x(), log_area_y(), log_max_lines(), input_max_chars());
+    term.setInputState(app.input);
+    sink.attach(term);
     let termEntity: Entity = Entity();
     termEntity.addComponent(term);
     scene.addEntity(termEntity);
 
     // ネットワーク上のマシン（表示のみ）
-    let view: NetworkViewComponent = NetworkViewComponent(game, font, screen_width(), icons_y(), bg_r(), bg_g(), bg_b());
+    let view: NetworkViewComponent = NetworkViewComponent(gameView, font, screen_width(), icons_y(), bg_r(), bg_g(), bg_b());
     let viewEntity: Entity = Entity();
     viewEntity.addComponent(view);
     scene.addEntity(viewEntity);
 
     // 追跡ゲージ
-    let gauge: TraceGaugeComponent = TraceGaugeComponent(game, font, log_area_x(), gauge_y(), 400);
+    let gauge: TraceGaugeComponent = TraceGaugeComponent(gameView, font, log_area_x(), gauge_y(), 400);
     let gaugeEntity: Entity = Entity();
     gaugeEntity.addComponent(gauge);
     scene.addEntity(gaugeEntity);
 
     // クリア / ゲームオーバー（最後に描くので一番手前）
-    let endScreen: EndScreenComponent = EndScreenComponent(game, bigFont, font, screen_width(), screen_height());
+    let endScreen: EndScreenComponent = EndScreenComponent(gameView, bigFont, font, screen_width(), screen_height());
     let endEntity: Entity = Entity();
     endEntity.addComponent(endScreen);
     scene.addEntity(endEntity);
+
+    // スクリプトを読む（エンティティはここで Scene に追加される）
+    if (gameView.load() != 1) {
+        let msg: string = "failed to load %s (run from the project folder)\n";
+        printf(msg, script_path());
+        return 1;
+    }
 
     app.setScene(scene);
     app.run();

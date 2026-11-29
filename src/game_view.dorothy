@@ -1,0 +1,186 @@
+// Munchkin スクリプト（scripts/game.mck）の状態を、描画用に Dorothy 側へ写す。
+// ホストはゲームの判断をせず、ここで読んだ値を表示するだけ。
+//
+// 注意: rt.getPathValue("game.trace") はパスを分解するたびに小さな文字列を確保して解放しない
+// （毎フレーム呼ぶと 1 分で数十 MB 増える）。ここではインスタンスの変数を直接読み、文字列を作らない。
+
+func game_state_play() -> string { return "play"; }
+
+class GameView : Component {
+    var rt: MunchkinRuntime;
+    var scriptPath: string;
+    var frame: int;
+
+    // game.* の写し（毎フレーム）
+    var state: string;
+    var prompt: string;
+    var traceMilli: int;     // 1/1000 %
+    var busy: int;
+    var jobLabel: string;
+    var jobProgress: int;
+    var cur: string;
+
+    // マシンの写し
+    var machineCount: int;
+    var ids: Array<string>;
+    var ips: Array<string>;
+    var discovered: Array<int>;
+    var owned: Array<int>;
+
+    constructor(rt: MunchkinRuntime, scriptPath: string) {
+        this.entity = null;
+        this.next = null;
+        this.rt = rt;
+        this.scriptPath = scriptPath;
+        this.frame = 0;
+        this.state = "";
+        this.prompt = "";
+        this.traceMilli = 0;
+        this.busy = 0;
+        this.jobLabel = "";
+        this.jobProgress = 0;
+        this.cur = "";
+        this.machineCount = 0;
+        this.ids = [];
+        this.ips = [];
+        this.discovered = [];
+        this.owned = [];
+    }
+
+    override func getName() -> string {
+        return "GameView";
+    }
+
+    override func init() {}
+
+    func load() -> int {
+        let ok: int = this.rt.load(this.scriptPath);
+        this.machineCount = 0;
+        this.refresh();
+        this.refreshMachines();
+        return ok;
+    }
+
+    // クリア / ゲームオーバー後の再起動。スクリプトを読み直して最初から
+    func reboot() {
+        this.load();
+    }
+
+    // プレイヤーが打った 1 行をスクリプトの on command(line) に渡す
+    func sendCommand(line: string) {
+        var v: MunchkinValue = MunchkinValue();
+        v.setString(line);
+        this.rt.triggerHandlers("command", v);
+        this.refresh();
+        this.refreshMachines();
+    }
+
+    // インスタンス name の変数 key を読む（無ければ null）。文字列を確保しない
+    func varOf(name: string, key: string) -> MunchkinValue? {
+        let inst: MunchkinInstance? = this.rt.findInstance(name);
+        if (inst == null) { return null; }
+        let v: MunchkinValue? = inst.getVar(key);
+        return v;
+    }
+
+    func readStr(name: string, key: string) -> string {
+        let v: MunchkinValue? = this.varOf(name, key);
+        if (v == null) { return ""; }
+        if (v.kind == 3) { return v.strVal; }
+        return "";
+    }
+
+    func readInt(name: string, key: string) -> int {
+        let v: MunchkinValue? = this.varOf(name, key);
+        if (v == null) { return 0; }
+        return v.asInt();
+    }
+
+    func readNum(name: string, key: string) -> double {
+        let v: MunchkinValue? = this.varOf(name, key);
+        if (v == null) { return 0.0; }
+        return v.asNumber();
+    }
+
+    func refresh() {
+        this.state = this.readStr("game", "state");
+        this.prompt = this.readStr("game", "prompt");
+        this.busy = this.readInt("game", "busy");
+        this.jobLabel = this.readStr("game", "job_label");
+        this.jobProgress = this.readInt("game", "job_progress");
+        this.cur = this.readStr("game", "cur");
+        let t: double = this.readNum("game", "trace");
+        var milli: int = t * 1000.0;
+        if (milli < 0) { milli = 0; }
+        if (milli > 100000) { milli = 100000; }
+        this.traceMilli = milli;
+    }
+
+    // マシンの id（"m0" など）は最初に 1 回だけ作る
+    func buildMachineIds() {
+        let n: int = this.readInt("game", "machine_count");
+        this.machineCount = n;
+        this.ids = [];
+        this.ips = [];
+        this.discovered = [];
+        this.owned = [];
+        var i: int = 0;
+        while (i < n) {
+            let m: string = "m";
+            let num: string = int_to_str(i);
+            this.ids.push(cat2(m, num));
+            this.ips.push("");
+            this.discovered.push(0);
+            this.owned.push(0);
+            i = i + 1;
+        }
+    }
+
+    func refreshMachines() {
+        if (this.machineCount == 0) {
+            this.buildMachineIds();
+        }
+        var i: int = 0;
+        while (i < this.machineCount) {
+            let id: string = this.ids[i];
+            this.ips[i] = this.readStr(id, "ip");
+            this.discovered[i] = this.readInt(id, "discovered");
+            this.owned[i] = this.readInt(id, "owned");
+            i = i + 1;
+        }
+    }
+
+    override func update() {
+        this.frame = this.frame + 1;
+        this.refresh();
+        this.refreshMachines();
+    }
+
+    override func render(ren: pointer) {}
+
+    func isPlaying() -> int {
+        if (this.state == "play") { return 1; }
+        return 0;
+    }
+
+    func isEnded() -> int {
+        if (this.state == "clear") { return 1; }
+        if (this.state == "over") { return 1; }
+        return 0;
+    }
+
+    func tracePercent() -> int {
+        return this.traceMilli / 1000;
+    }
+
+    // 追跡ゲージを幅 width に換算（右結合の演算子に注意して括弧を付ける）
+    func traceScaled(width: int) -> int {
+        let t: int = this.traceMilli;
+        return (width * t) / 100000;
+    }
+
+    func jobScaled(width: int) -> int {
+        let p: int = this.jobProgress;
+        return (width * p) / 100;
+    }
+}

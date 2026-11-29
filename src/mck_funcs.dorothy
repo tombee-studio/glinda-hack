@@ -1,0 +1,312 @@
+// Munchkin に登録するホスト関数（ゲームのロジックは scripts/*.mck に書く）
+//
+// Munchkin には自前の関数定義・文字列操作・名前を組み立てての参照が無いので、ここで補う。
+//
+//   term_print(text)          端末に出力（改行で複数行）
+//   term_clear()              端末を消す
+//   get(path) / set(path, v)  "m3.ip" のように組み立てたパスで変数を読み書き
+//   call(event, arg)          on <event>(param) を今すぐ実行（サブルーチン代わり。結果は変数で返す）
+//   word(s, n)                空白区切りの n 番目（0 始まり）。無ければ ""
+//   rest(s, n)                n 番目の語から行末まで
+//   unquote(s)                両端の ' か " を外す
+//   pad(s, width)             右を空白で埋める
+//   len(s)                    文字数
+//   list_count(csv) / list_item(csv, i) / list_has(csv, item) / list_drop_last(csv)
+//                             "a,b,c" 形式のリスト操作
+import "strings.dorothy";
+
+// 端末への出力先（ゲームでは画面の端末、テストでは標準出力）
+class TermSink {
+    constructor() {}
+    func printText(text: string) {}
+    func clear() {}
+}
+
+func mck_str_value(s: string) -> MunchkinValue {
+    var v: MunchkinValue = MunchkinValue();
+    v.setString(s);
+    return v;
+}
+
+func mck_int_value(n: int) -> MunchkinValue {
+    var v: MunchkinValue = MunchkinValue();
+    v.setInt(n);
+    return v;
+}
+
+func mck_arg_str(args: Array<MunchkinValue>, i: int) -> string {
+    if (i < args.length) {
+        let v: MunchkinValue = args[i];
+        if (v.kind == 3) {
+            return v.strVal;
+        }
+        let s: string = v.asString();
+        return s;
+    }
+    return "";
+}
+
+func mck_arg_int(args: Array<MunchkinValue>, i: int) -> int {
+    if (i < args.length) {
+        let v: MunchkinValue = args[i];
+        return v.asInt();
+    }
+    return 0;
+}
+
+// 空白区切りの n 番目の語の開始位置。無ければ -1
+func word_start(s: string, n: int) -> int {
+    let len: int = strlen(s);
+    var i: int = 0;
+    var count: int = 0 - 1;
+    var inWord: int = 0;
+    while (i < len) {
+        var c: int = s[i];
+        if (c == 32) {
+            inWord = 0;
+        } else {
+            if (inWord == 0) {
+                inWord = 1;
+                count = count + 1;
+                if (count == n) {
+                    return i;
+                }
+            }
+        }
+        i = i + 1;
+    }
+    return 0 - 1;
+}
+
+func word_at(s: string, n: int) -> string {
+    let st: int = word_start(s, n);
+    if (st < 0) { return ""; }
+    let len: int = strlen(s);
+    var e: int = st;
+    var going: int = 1;
+    while (going == 1) {
+        going = 0;
+        if (e < len) {
+            var c: int = s[e];
+            if (c != 32) {
+                e = e + 1;
+                going = 1;
+            }
+        }
+    }
+    let w: string = str_sub(s, st, e - st);
+    return w;
+}
+
+// "a,b,c" の i 番目
+func list_item_at(csv: string, idx: int) -> string {
+    let len: int = strlen(csv);
+    if (len == 0) { return ""; }
+    var start: int = 0;
+    var count: int = 0;
+    var i: int = 0;
+    while (i <= len) {
+        var c: int = 44;
+        if (i < len) { c = csv[i]; }
+        if (c == 44) {
+            if (count == idx) {
+                let item: string = str_sub(csv, start, i - start);
+                return item;
+            }
+            count = count + 1;
+            start = i + 1;
+        }
+        i = i + 1;
+    }
+    return "";
+}
+
+func list_size(csv: string) -> int {
+    let len: int = strlen(csv);
+    if (len == 0) { return 0; }
+    var n: int = 1;
+    var i: int = 0;
+    while (i < len) {
+        var c: int = csv[i];
+        if (c == 44) { n = n + 1; }
+        i = i + 1;
+    }
+    return n;
+}
+
+class FnTermPrint : MunchkinFunction {
+    var sink: TermSink;
+    constructor(sink: TermSink) { this.sink = sink; }
+    override func call(args: Array<MunchkinValue>, caller: MunchkinInstance?) -> MunchkinValue {
+        let text: string = mck_arg_str(args, 0);
+        this.sink.printText(text);
+        return MunchkinValue();
+    }
+}
+
+class FnTermClear : MunchkinFunction {
+    var sink: TermSink;
+    constructor(sink: TermSink) { this.sink = sink; }
+    override func call(args: Array<MunchkinValue>, caller: MunchkinInstance?) -> MunchkinValue {
+        this.sink.clear();
+        return MunchkinValue();
+    }
+}
+
+class FnGet : MunchkinFunction {
+    var runtime: MunchkinRuntime;
+    constructor(rt: MunchkinRuntime) { this.runtime = rt; }
+    override func call(args: Array<MunchkinValue>, caller: MunchkinInstance?) -> MunchkinValue {
+        let path: string = mck_arg_str(args, 0);
+        let v: MunchkinValue = this.runtime.getPathValue(path, caller);
+        return v;
+    }
+}
+
+class FnSet : MunchkinFunction {
+    var runtime: MunchkinRuntime;
+    constructor(rt: MunchkinRuntime) { this.runtime = rt; }
+    override func call(args: Array<MunchkinValue>, caller: MunchkinInstance?) -> MunchkinValue {
+        if (args.length >= 2) {
+            let path: string = mck_arg_str(args, 0);
+            let v: MunchkinValue = args[1];
+            this.runtime.setPathValue(path, caller, v);
+        }
+        return MunchkinValue();
+    }
+}
+
+class FnCall : MunchkinFunction {
+    var runtime: MunchkinRuntime;
+    constructor(rt: MunchkinRuntime) { this.runtime = rt; }
+    override func call(args: Array<MunchkinValue>, caller: MunchkinInstance?) -> MunchkinValue {
+        let name: string = mck_arg_str(args, 0);
+        var arg: MunchkinValue = MunchkinValue();
+        if (args.length >= 2) {
+            arg = args[1];
+        }
+        this.runtime.triggerHandlers(name, arg);
+        return MunchkinValue();
+    }
+}
+
+class FnWord : MunchkinFunction {
+    constructor() {}
+    override func call(args: Array<MunchkinValue>, caller: MunchkinInstance?) -> MunchkinValue {
+        let s: string = mck_arg_str(args, 0);
+        let n: int = mck_arg_int(args, 1);
+        let w: string = word_at(s, n);
+        return mck_str_value(w);
+    }
+}
+
+class FnRest : MunchkinFunction {
+    constructor() {}
+    override func call(args: Array<MunchkinValue>, caller: MunchkinInstance?) -> MunchkinValue {
+        let s: string = mck_arg_str(args, 0);
+        let n: int = mck_arg_int(args, 1);
+        let st: int = word_start(s, n);
+        if (st < 0) { return mck_str_value(""); }
+        let tail: string = str_sub(s, st, strlen(s));
+        let trimmed: string = str_trim(tail);
+        return mck_str_value(trimmed);
+    }
+}
+
+class FnUnquote : MunchkinFunction {
+    constructor() {}
+    override func call(args: Array<MunchkinValue>, caller: MunchkinInstance?) -> MunchkinValue {
+        let s: string = mck_arg_str(args, 0);
+        let u: string = str_unquote(s);
+        return mck_str_value(u);
+    }
+}
+
+class FnPad : MunchkinFunction {
+    constructor() {}
+    override func call(args: Array<MunchkinValue>, caller: MunchkinInstance?) -> MunchkinValue {
+        let s: string = mck_arg_str(args, 0);
+        let w: int = mck_arg_int(args, 1);
+        let p: string = str_pad_right(s, w);
+        return mck_str_value(p);
+    }
+}
+
+class FnLen : MunchkinFunction {
+    constructor() {}
+    override func call(args: Array<MunchkinValue>, caller: MunchkinInstance?) -> MunchkinValue {
+        let s: string = mck_arg_str(args, 0);
+        return mck_int_value(strlen(s));
+    }
+}
+
+class FnListCount : MunchkinFunction {
+    constructor() {}
+    override func call(args: Array<MunchkinValue>, caller: MunchkinInstance?) -> MunchkinValue {
+        let s: string = mck_arg_str(args, 0);
+        return mck_int_value(list_size(s));
+    }
+}
+
+class FnListItem : MunchkinFunction {
+    constructor() {}
+    override func call(args: Array<MunchkinValue>, caller: MunchkinInstance?) -> MunchkinValue {
+        let s: string = mck_arg_str(args, 0);
+        let i: int = mck_arg_int(args, 1);
+        let item: string = list_item_at(s, i);
+        return mck_str_value(item);
+    }
+}
+
+class FnListHas : MunchkinFunction {
+    constructor() {}
+    override func call(args: Array<MunchkinValue>, caller: MunchkinInstance?) -> MunchkinValue {
+        let s: string = mck_arg_str(args, 0);
+        let item: string = mck_arg_str(args, 1);
+        let n: int = list_size(s);
+        var i: int = 0;
+        while (i < n) {
+            let it: string = list_item_at(s, i);
+            if (it == item) {
+                return mck_int_value(1);
+            }
+            i = i + 1;
+        }
+        return mck_int_value(0);
+    }
+}
+
+class FnListDropLast : MunchkinFunction {
+    constructor() {}
+    override func call(args: Array<MunchkinValue>, caller: MunchkinInstance?) -> MunchkinValue {
+        let s: string = mck_arg_str(args, 0);
+        let len: int = strlen(s);
+        var cut: int = 0 - 1;
+        var i: int = 0;
+        while (i < len) {
+            var c: int = s[i];
+            if (c == 44) { cut = i; }
+            i = i + 1;
+        }
+        if (cut < 0) { return mck_str_value(""); }
+        let head: string = str_sub(s, 0, cut);
+        return mck_str_value(head);
+    }
+}
+
+func register_game_functions(rt: MunchkinRuntime, sink: TermSink) {
+    rt.registerFunction("term_print", FnTermPrint(sink));
+    rt.registerFunction("term_clear", FnTermClear(sink));
+    rt.registerFunction("get", FnGet(rt));
+    rt.registerFunction("set", FnSet(rt));
+    rt.registerFunction("call", FnCall(rt));
+    rt.registerFunction("word", FnWord());
+    rt.registerFunction("rest", FnRest());
+    rt.registerFunction("unquote", FnUnquote());
+    rt.registerFunction("pad", FnPad());
+    rt.registerFunction("len", FnLen());
+    rt.registerFunction("list_count", FnListCount());
+    rt.registerFunction("list_item", FnListItem());
+    rt.registerFunction("list_has", FnListHas());
+    rt.registerFunction("list_drop_last", FnListDropLast());
+}

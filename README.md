@@ -2,6 +2,7 @@
 
 レトロ PC の端末を舞台に、ネットワーク上のマシンをハッキングで乗っ取っていく 2D ゲーム。
 [Dorothy](https://github.com/tombee-studio/dorothy) の Glinda Framework（SDL2）で作る。
+ゲームのロジックとステージは Munchkin（`.mck`）スクリプト `scripts/game.mck` に書き、Dorothy 側は描画・入力とホスト関数を受け持つ。
 
 仕様書: https://claude.ai/artifact/Tdh3mW3SxbkYds4VnC3FE3
 
@@ -9,7 +10,7 @@
 
 - dorothy リポジトリ（既定は `~/Documents/CppProjects/dorothy`）
   - コンパイラはリポジトリの `dist/dorothy` を使う。`/usr/local/bin/dorothy`（10/25 版）は `pointer` 型に未対応で Glinda をコンパイルできない
-  - Glinda はシンボリックリンク `lib/glinda.dorothy` で参照する
+  - Glinda と Munchkin はシンボリックリンク `lib/glinda.dorothy` / `lib/munchkin.dorothy` で参照する（make が作る）
 - clang、SDL2、pkg-config（`brew install sdl2 pkg-config`）
 
 ## ビルドと実行
@@ -24,7 +25,8 @@ dorothy リポジトリが別の場所にある場合:
 make run DOROTHY_DIR=/path/to/dorothy
 ```
 
-ESC かウィンドウを閉じると終了する。
+ESC かウィンドウを閉じると終了する。スクリプトを相対パスで読むので、プロジェクトのフォルダから起動する。
+`scripts/game.mck` を書き換えただけならビルドし直さなくてよい（起動時に読み込む）。
 
 ## 遊べること（現時点）
 
@@ -49,7 +51,7 @@ ESC かウィンドウを閉じると終了する。
 
 `probe` / `crack` / `login` は現在地と直接つながっているマシンにしか使えない。scan に出ない隠れたマシンも、IP を知っていてつながっていれば直接指定できる。
 
-### ステージ 1（`src/stage.dorothy`、ネタバレ注意）
+### ステージ 1（`scripts/game.mck`、ネタバレ注意）
 
 ```
 192.168.11.3  自分（memo.txt）
@@ -63,6 +65,7 @@ ESC かウィンドウを閉じると終了する。
 
 メインフレームのパスワード `orpheus-1987` は 3 台のファイルの手がかりを組み合わせて導く。
 自動入力で最短手順を通すと TRACE 約 53% でクリアできる（`rm logs` は gateway で 1 回だけ使用）。
+最短手順は `tools/solution.py` にある。
 
 ## 開発用
 
@@ -70,6 +73,8 @@ ESC かウィンドウを閉じると終了する。
 - `make shot FRAME=300 TYPE="echo 'Hello, World!';"` — キーボードの代わりに TYPE を 1 文字ずつ入力（`;` は Enter、`#` は Backspace）。入力は SDL のイベントとして積むので、本物のキー入力と同じ経路を通る
 - `GH_NOCRT=1 make run` — ブラウン管風の効果を切る
 - `make check` — 下の「右結合」に引っかかる式がないか調べる（何も出なければ OK）
+- `GH_TYPE="$(python3 tools/solution.py)" GH_SCREENSHOT=3240 ./build/glinda-hack` — 最短手順で通しプレイしてクリア画面を保存（`python3 tools/solution.py --frames` で主な場面のフレーム番号）
+- `python3 tools/bmp2png.py build/screenshot.bmp out.png [倍率] [x0,y0,x1,y1]` — スクリーンショットを PNG に
 
 ブラウン管風の歪み（樽型の湾曲・周辺減光・RGB のにじみ・走査線・流れる横線・ちらつき）は `src/crt.dorothy` の `CrtRenderer` が掛けている。
 強さはコンストラクタの `curvature` / `vignette` / `aberration` / `scanlineAlpha` で調整できる。
@@ -77,28 +82,45 @@ ESC かウィンドウを閉じると終了する。
 ## 構成
 
 ```
-src/main.dorothy        アプリの生成と Scene の組み立て
-src/app.dorothy         TerminalApp（GlindaApp を継承してメインループを差し替え、キー入力を渡す）
-src/input.dorothy       InputState（1 フレーム分の入力文字・Enter・Backspace）
-src/terminal.dorothy    端末 Component（起動ログ・行編集・コマンド実行）
-src/game.dorothy        Game（ネットワーク・追跡ゲージ・クリア / ゲームオーバー・crack の進行）
-src/machine.dorothy     Machine / Network（マシンのデータ・ファイル・現在地）
-src/stage.dorothy       ステージ 1 のマシン・ファイル・つながり
+scripts/game.mck        ゲームのロジックとステージ 1（Munchkin）
+                          entity m0〜m6 = マシン、scenario game = 進行とコマンド処理
+src/main.dorothy        アプリ・Munchkin ランタイム・Scene の組み立て
+src/mck_funcs.dorothy   スクリプトから呼ぶホスト関数（term_print / get / set / call / word ...）
+src/game_view.dorothy   スクリプトの game.* とマシンの状態を描画用に読む
+src/terminal.dorothy    端末の表示と行編集（Enter でスクリプトの on command(line) へ渡す）
 src/network_view.dorothy マシンのアイコン表示
 src/hud.dorothy         追跡ゲージと、クリア / ゲームオーバーの表示
+src/app.dorothy         TerminalApp（GlindaApp を継承してメインループを差し替え、キー入力を渡す）
+src/input.dorothy       InputState（1 フレーム分の入力文字・Enter・Backspace）
 src/crt.dorothy         ブラウン管風の後処理（SDL_RenderGeometry で歪ませる）
 src/font.dorothy        矩形で描く 5x9 ビットマップフォント
 src/font_data.dorothy   フォントデータ（tools/gen_font.py が生成）
 src/strings.dorothy     文字列ユーティリティ（切り出し・trim など）
-src/consts.dorothy      画面サイズ・色などの定数
-src/components.dorothy  共通 Component
+src/consts.dorothy      画面サイズ・色・スクリプトのパスなどの定数
 tools/gen_font.py       フォントデータの生成スクリプト（グリフはここで編集）
 tools/check_assoc.py    右結合に引っかかる式の検出（make check）
-lib/glinda.dorothy      Glinda へのリンク（make が作る）
+tools/solution.py       ステージ 1 の最短手順（自動入力用）
+tools/bmp2png.py        スクリーンショットの変換
+lib/                    Glinda / Munchkin へのリンク（make が作る）
 build/                  生成物
 ```
 
 フォントを編集したら `python3 tools/gen_font.py > src/font_data.dorothy` で再生成する。
+
+## スクリプト（Munchkin）とホストのやりとり
+
+- ホスト → スクリプト: Enter で `on command(line)` を呼ぶ（`rt.triggerHandlers`）。クリア / ゲームオーバー後の Enter はスクリプトを読み直して最初から
+- スクリプト → ホスト: `term_print(text)` / `term_clear()` で端末に出力。表示に使う値は `game.*` 変数（`state` / `prompt` / `trace` / `busy` / `job_label` / `job_progress` / `cur`）と各マシンの `ip` / `discovered` / `owned` をホストが毎フレーム読む
+- Munchkin に無いものはホスト関数で補っている: 名前を組み立てた参照（`get("m" + i + ".ip")` / `set`）、サブルーチン（`call("find_ip", ip)` で `on find_ip(ip)` を実行し、結果は `game.found` などで返す）、文字列操作（`word` / `rest` / `unquote` / `pad` / `len` / `list_*`）
+
+## Munchkin で気をつけること
+
+- 文字列に `"` は書けない。改行は文字列の中にそのまま書く
+- 未定義の名前は、エラーにならずその名前自体の文字列になる（打ち間違いに注意）
+- ハンドラに引数が無いと、最初の `var` がシナリオの変数になる（`on start` など）
+- `call()` などでイベントを起こすたびに fiber が作られ、Munchkin はそれを捨てない。毎フレーム呼ぶとメモリが増え続けるので、crack 中の TRACE 加算は 10 フレームごとにしている
+- 同じ理由で `when (...)` は毎フレーム条件を評価してメモリを確保するので、ゲームオーバーの判定は `on add_trace` の中で行っている
+- ホストから状態を読むときは `rt.getPathValue("game.x")` ではなく、インスタンスの変数を直接読む（`GameView.varOf`）。前者はパスを分解するたびに文字列を確保する
 
 ## Dorothy で気をつけること
 

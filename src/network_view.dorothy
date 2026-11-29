@@ -2,10 +2,10 @@
 //   現在地 = 明るい黄色、乗っ取り済み = 暗い黄色、未乗っ取り = 背景より暗い紺
 //   アイコンの下に IP を出す。4 台までは大きく 1 列、5 台以上は小さくして 1 列 5 台で折り返す
 import "font.dorothy";
-import "game.dorothy";
+import "game_view.dorothy";
 
 class NetworkViewComponent: Component {
-    var game: Game;
+    var game: GameView;
     var font: BitmapFont;
     var screenW: int;
     var y: int;
@@ -13,7 +13,9 @@ class NetworkViewComponent: Component {
     var bgG: int;
     var bgB: int;
 
-    constructor(game: Game, font: BitmapFont, screenW: int, y: int, bgR: int, bgG: int, bgB: int) {
+    constructor(game: GameView, font: BitmapFont, screenW: int, y: int, bgR: int, bgG: int, bgB: int) {
+        this.entity = null;
+        this.next = null;
         this.game = game;
         this.font = font;
         this.screenW = screenW;
@@ -49,8 +51,13 @@ class NetworkViewComponent: Component {
     }
 
     override func render(ren: pointer) {
-        let net: Network = this.game.network;
-        let n: int = net.discoveredCount();
+        let gv: GameView = this.game;
+        var n: int = 0;
+        var k: int = 0;
+        while (k < gv.machineCount) {
+            if (gv.discovered[k] == 1) { n = n + 1; }
+            k = k + 1;
+        }
         if (n == 0) { return 0; }
 
         var u: int = 2;
@@ -65,13 +72,12 @@ class NetworkViewComponent: Component {
         }
         let iconW: int = 47 * u;
         let iconH: int = 29 * u;
-        let cur: Machine = net.current;
+        let cur: string = gv.cur;
 
         var slot: int = 0;
         var i: int = 0;
-        while (i < net.machines.length) {
-            let m: Machine = net.machines[i];
-            if (m.discovered == 1) {
+        while (i < gv.machineCount) {
+            if (gv.discovered[i] == 1) {
                 let row: int = slot / perRow;
                 let col: int = slot % perRow;
                 var inRow: int = n - row * perRow;
@@ -79,22 +85,26 @@ class NetworkViewComponent: Component {
                 let left: int = (this.screenW - inRow * slotW) / 2;
                 let x: int = left + col * slotW + (slotW - iconW) / 2;
                 let y: int = this.y + row * rowH;
+                let id: string = gv.ids[i];
+                let ip: string = gv.ips[i];
+                var isCur: int = 0;
+                if (id == cur) { isCur = 1; }
 
-                if (m.ip == cur.ip) {
+                if (isCur == 1) {
                     this.drawIcon(ren, x, y, u, 230, 200, 50);
-                } else if (m.owned == 1) {
+                } else if (gv.owned[i] == 1) {
                     this.drawIcon(ren, x, y, u, 150, 130, 40);
                 } else {
                     this.drawIcon(ren, x, y, u, 8, 12, 55);
                 }
                 // IP をアイコンの中央下に
-                let tw: int = this.font.textWidth(m.ip);
+                let tw: int = this.font.textWidth(ip);
                 let tx: int = x + (iconW - tw) / 2;
                 let ty: int = y + iconH + 6;
-                if (m.ip == cur.ip) {
-                    this.font.drawText(ren, m.ip, tx, ty, 230, 200, 50);
+                if (isCur == 1) {
+                    this.font.drawText(ren, ip, tx, ty, 230, 200, 50);
                 } else {
-                    this.font.drawText(ren, m.ip, tx, ty, 110, 140, 200);
+                    this.font.drawText(ren, ip, tx, ty, 110, 140, 200);
                 }
                 slot = slot + 1;
             }

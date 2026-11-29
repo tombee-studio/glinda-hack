@@ -1,16 +1,18 @@
-// 画面下の追跡ゲージと、クリア / ゲームオーバーの表示
+// 画面下の追跡ゲージと、クリア / ゲームオーバーの表示（値は GameView 経由でスクリプトから読む）
 import "font.dorothy";
-import "game.dorothy";
+import "game_view.dorothy";
 
 class TraceGaugeComponent: Component {
-    var game: Game;
+    var game: GameView;
     var font: BitmapFont;
     var x: int;
     var y: int;
     var width: int;
     var frame: int;
 
-    constructor(game: Game, font: BitmapFont, x: int, y: int, width: int) {
+    constructor(game: GameView, font: BitmapFont, x: int, y: int, width: int) {
+        this.entity = null;
+        this.next = null;
         this.game = game;
         this.font = font;
         this.x = x;
@@ -77,14 +79,16 @@ class TraceGaugeComponent: Component {
 
 // クリア / ゲームオーバーで画面中央に大きく出す
 class EndScreenComponent: Component {
-    var game: Game;
+    var game: GameView;
     var big: BitmapFont;
     var small: BitmapFont;
     var screenW: int;
     var screenH: int;
     var frame: int;
 
-    constructor(game: Game, big: BitmapFont, small: BitmapFont, screenW: int, screenH: int) {
+    constructor(game: GameView, big: BitmapFont, small: BitmapFont, screenW: int, screenH: int) {
+        this.entity = null;
+        this.next = null;
         this.game = game;
         this.big = big;
         this.small = small;
@@ -109,14 +113,14 @@ class EndScreenComponent: Component {
     }
 
     override func render(ren: pointer) {
-        let st: int = this.game.state;
-        if (st == state_playing()) { return 0; }
+        if (this.game.isEnded() == 0) { return 0; }
+        let st: string = this.game.state;
 
         let cy: int = this.screenH / 2;
         // 中央の帯
         glinda_draw_rect(ren, 0, cy - 44, this.screenW, 88, 0, 0, 20, 200);
 
-        if (st == state_over()) {
+        if (st == "over") {
             this.drawCentered(ren, this.big, "CONNECTION LOST", cy - 26, 240, 70, 60);
         } else {
             this.drawCentered(ren, this.big, "ACCESS GRANTED", cy - 26, 230, 200, 50);

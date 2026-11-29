@@ -1,10 +1,13 @@
-// 端末: 起動ログ → プロンプト → コマンド入力と実行
+// 端末の表示と行編集。コマンドの中身は scripts/game.mck が処理する。
+//   - Enter: 入力行をスクリプトの on command(line) に渡す
+//   - crack 中（game.busy = 1）に押された Enter は、終わってから実行する（先打ち）
+//   - クリア / ゲームオーバー後の Enter: スクリプトを読み直して最初から
 import "string.h";
 import "font.dorothy";
 import "input.dorothy";
 import "strings.dorothy";
-import "machine.dorothy";
-import "game.dorothy";
+import "mck_funcs.dorothy";
+import "game_view.dorothy";
 
 // 色（緑 = システムの文字、水色 = プレイヤーが打った文字）
 func term_green_r() -> int { return 130; }
@@ -14,9 +17,9 @@ func term_cyan_r() -> int { return 120; }
 func term_cyan_g() -> int { return 210; }
 func term_cyan_b() -> int { return 255; }
 
-class TerminalComponent: Component {
+class TerminalComponent : Component {
     var font: BitmapFont;
-    var game: Game;
+    var view: GameView;
     var x: int;
     var y: int;
     var maxLines: int;
@@ -27,25 +30,15 @@ class TerminalComponent: Component {
     var lines: Array<string>;
     var splits: Array<int>;
 
-    // 起動ログの予約（各行を出すまでの待ちフレーム数）
-    var bootLines: Array<string>;
-    var bootDelays: Array<int>;
-    var bootIndex: int;
-    var bootTimer: int;
-    var booted: int;
-
-    var prompt: string;
     var input: string;
     var inputState: InputState?;
-
-    // crack 実行中に Enter が押されたら、終わってから実行する（先打ち）
     var pendingEnter: int;
-    // クリア / ゲームオーバーの表示を 1 回だけ出すため
-    var endShown: int;
 
-    constructor(font: BitmapFont, game: Game, x: int, y: int, maxLines: int, maxInput: int) {
+    constructor(font: BitmapFont, view: GameView, x: int, y: int, maxLines: int, maxInput: int) {
+        this.entity = null;
+        this.next = null;
         this.font = font;
-        this.game = game;
+        this.view = view;
         this.x = x;
         this.y = y;
         this.maxLines = maxLines;
@@ -53,16 +46,9 @@ class TerminalComponent: Component {
         this.frame = 0;
         this.lines = [];
         this.splits = [];
-        this.bootLines = [];
-        this.bootDelays = [];
-        this.bootIndex = 0;
-        this.bootTimer = 0;
-        this.booted = 0;
-        this.prompt = "";
         this.input = "";
         this.inputState = null;
         this.pendingEnter = 0;
-        this.endShown = 0;
     }
 
     override func getName() -> string {
@@ -75,391 +61,7 @@ class TerminalComponent: Component {
         this.inputState = s;
     }
 
-    func queueBoot(text: string, delayFrames: int) {
-        this.bootLines.push(text);
-        this.bootDelays.push(delayFrames);
-    }
-
-    // 最初からやり直す（起動ログから）
-    func reboot() {
-        this.lines = [];
-        this.splits = [];
-        this.bootIndex = 0;
-        this.bootTimer = 0;
-        this.booted = 0;
-        this.input = "";
-        this.pendingEnter = 0;
-        this.endShown = 0;
-        this.refreshPrompt();
-    }
-
-    // プロンプトを現在地のマシンに合わせる（user@ip:~$ ）
-    func refreshPrompt() {
-        let m: Machine = this.game.network.current;
-        let user: string = m.user;
-        let ip: string = m.ip;
-        let at: string = "@";
-        let tail: string = ":~$ ";
-        this.prompt = cat4(user, at, ip, tail);
-    }
-
-    // システムの出力（全部緑）
-    func print(text: string) {
-        this.lines.push(text);
-        this.splits.push(strlen(text));
-    }
-
-    // 実行したコマンド行（プロンプトは緑、コマンドは水色）
-    func printCommand(cmd: string) {
-        let p: string = this.prompt;
-        let full: string = p + cmd;
-        this.lines.push(full);
-        this.splits.push(strlen(p));
-    }
-
-    func clearScreen() {
-        this.lines = [];
-        this.splits = [];
-    }
-
-    // "<cmd>: <ip>: <msg>" を出す
-    func printError(cmd: string, ip: string, msg: string) {
-        let c: string = ": ";
-        let a: string = cat3(cmd, c, ip);
-        let b: string = cat3(a, c, msg);
-        this.print(b);
-    }
-
-    // ---- コマンド ----
-
-    func runCommand(line: string) {
-        this.printCommand(line);
-        let trimmed: string = str_trim(line);
-        if (strlen(trimmed) == 0) { return 0; }
-
-        var name: string = trimmed;
-        var args: string = "";
-        let sp: int = str_index_of_char(trimmed, 32);
-        if (sp >= 0) {
-            name = str_sub(trimmed, 0, sp);
-            let rest: string = str_sub(trimmed, sp + 1, strlen(trimmed));
-            args = str_trim(rest);
-        }
-
-        if (name == "scan") {
-            this.cmdScan();
-            return 0;
-        }
-        if (name == "probe") {
-            this.cmdProbe(args);
-            return 0;
-        }
-        if (name == "crack") {
-            this.cmdCrack(args);
-            return 0;
-        }
-        if (name == "login") {
-            this.cmdLogin(args);
-            return 0;
-        }
-        if (name == "logout") {
-            this.cmdLogout();
-            return 0;
-        }
-        if (name == "ls") {
-            this.cmdLs();
-            return 0;
-        }
-        if (name == "cat") {
-            this.cmdCat(args);
-            return 0;
-        }
-        if (name == "rm") {
-            this.cmdRm(args);
-            return 0;
-        }
-        if (name == "echo") {
-            let out: string = str_unquote(args);
-            this.print(out);
-            return 0;
-        }
-        if (name == "help") {
-            this.print("commands:");
-            this.print("  scan                   find machines linked to this one");
-            this.print("  probe <ip>             show security level and open ports");
-            this.print("  crack <ip> <port>      crack the password (takes time)");
-            this.print("  login <ip> [password]  take over a machine");
-            this.print("  logout                 back to the previous machine");
-            this.print("  ls / cat <file>        list / read files on this machine");
-            this.print("  rm logs                erase your traces here (-15% TRACE)");
-            this.print("  echo <text> / clear / help");
-            this.print("every scan, probe, crack and failed login raises TRACE.");
-            return 0;
-        }
-        if (name == "clear") {
-            this.clearScreen();
-            return 0;
-        }
-        let suffix: string = ": command not found";
-        let msg: string = name + suffix;
-        this.print(msg);
-    }
-
-    // 対象の IP を引き、見つからない・つながっていなければエラーを出して null
-    func reachableMachine(cmd: string, ip: string) -> Machine? {
-        let found: Machine? = this.game.network.find(ip);
-        var m: Machine? = found;
-        if (m == null) {
-            this.printError(cmd, ip, "no route to host");
-            return null;
-        }
-        if (this.game.network.reachable(m) == 0) {
-            if (m.discovered == 0) {
-                this.printError(cmd, ip, "no route to host");
-            } else {
-                this.printError(cmd, ip, "not linked to this machine");
-            }
-            return null;
-        }
-        // scan で見つけていなくても、つながっていて IP を知っていれば使える（隠れたマシン用）
-        m.discovered = 1;
-        return m;
-    }
-
-    // scan: 現在地からつながっているマシンを見つける
-    func cmdScan() {
-        let net: Network = this.game.network;
-        let cur: Machine = net.current;
-        let head: string = "Scanning from ";
-        let dots: string = " ...";
-        let curIp: string = cur.ip;
-        let l1: string = cat3(head, curIp, dots);
-        this.print(l1);
-        this.game.addTrace(trace_scan());
-
-        var found: int = 0;
-        var i: int = 0;
-        while (i < cur.links.length) {
-            let ip: string = cur.links[i];
-            let hit: Machine? = net.find(ip);
-            var m: Machine? = hit;
-            if (m != null) {
-                // 隠れたマシンは、IP を知って一度つなぐまで scan に出ない
-                var listed: int = 1;
-                if (m.hidden == 1) {
-                    if (m.discovered == 0) { listed = 0; }
-                }
-                if (listed == 1) {
-                    let indent: string = "  ";
-                    let padded: string = str_pad_right(ip, 16);
-                    let mname: string = m.name;
-                    var line: string = cat3(indent, padded, mname);
-                    if (m.discovered == 0) {
-                        let tag: string = "  (new)";
-                        line = cat2(line, tag);
-                    } else if (m.owned == 1) {
-                        let tag2: string = "  (owned)";
-                        line = cat2(line, tag2);
-                    }
-                    m.discovered = 1;
-                    this.print(line);
-                    found = found + 1;
-                }
-            }
-            i = i + 1;
-        }
-        if (found == 0) {
-            this.print("  no hosts found");
-        }
-    }
-
-    // probe <ip>: セキュリティレベルと開いているポート
-    func cmdProbe(args: string) {
-        if (strlen(args) == 0) {
-            this.print("usage: probe <ip>");
-            return 0;
-        }
-        let hit: Machine? = this.reachableMachine("probe", args);
-        var m: Machine? = hit;
-        if (m == null) { return 0; }
-        this.game.addTrace(trace_probe());
-
-        let mname: string = m.name;
-        let open: string = " (";
-        let close: string = ")";
-        let ip: string = m.ip;
-        let l1: string = cat4(mname, open, ip, close);
-        this.print(l1);
-        let lvLabel: string = "  security level: ";
-        let lv: string = int_to_str(m.level);
-        let l2: string = cat2(lvLabel, lv);
-        this.print(l2);
-        let portLabel: string = "  open ports: ";
-        let ports: string = m.portList();
-        let l3: string = cat2(portLabel, ports);
-        this.print(l3);
-        if (m.level >= 3) {
-            this.print("  encryption: strong (crack will not work)");
-        }
-    }
-
-    // crack <ip> <port>: 時間をかけてパスワードを解析する
-    func cmdCrack(args: string) {
-        let sp: int = str_index_of_char(args, 32);
-        if (sp < 0) {
-            this.print("usage: crack <ip> <port>");
-            return 0;
-        }
-        let ip: string = str_sub(args, 0, sp);
-        let rest: string = str_sub(args, sp + 1, strlen(args));
-        let portStr: string = str_trim(rest);
-        let port: int = atoi(portStr);
-
-        let hit: Machine? = this.reachableMachine("crack", ip);
-        var m: Machine? = hit;
-        if (m == null) { return 0; }
-        if (m.owned == 1) {
-            this.printError("crack", ip, "already owned");
-            return 0;
-        }
-        if (m.hasPort(port) == 0) {
-            let pre: string = "port ";
-            let post: string = " is closed";
-            let msg: string = cat3(pre, portStr, post);
-            this.printError("crack", ip, msg);
-            return 0;
-        }
-        if (m.level >= 3) {
-            this.printError("crack", ip, "encryption too strong. find the password another way");
-            return 0;
-        }
-        let a: string = "cracking ";
-        let colon: string = ":";
-        let label: string = cat4(a, ip, colon, portStr);
-        this.game.startCrack(m, port, label);
-    }
-
-    func finishCrack() {
-        var m: Machine? = this.game.jobMachine;
-        if (m == null) { return 0; }
-        let label: string = this.game.jobLabel;
-        let done: string = " ... done";
-        let l1: string = cat2(label, done);
-        this.print(l1);
-        let pre: string = "  password found: ";
-        let pw: string = m.password;
-        let l2: string = cat2(pre, pw);
-        this.print(l2);
-    }
-
-    // login <ip> [password]
-    func cmdLogin(args: string) {
-        if (strlen(args) == 0) {
-            this.print("usage: login <ip> [password]");
-            return 0;
-        }
-        var ip: string = args;
-        var pass: string = "";
-        let sp: int = str_index_of_char(args, 32);
-        if (sp >= 0) {
-            ip = str_sub(args, 0, sp);
-            let rest: string = str_sub(args, sp + 1, strlen(args));
-            pass = str_trim(rest);
-        }
-
-        let net: Network = this.game.network;
-        let cur: Machine = net.current;
-        if (ip == cur.ip) {
-            this.print("login: already logged in here");
-            return 0;
-        }
-        let hit: Machine? = this.reachableMachine("login", ip);
-        var target: Machine? = hit;
-        if (target == null) { return 0; }
-        if (target.owned == 0) {
-            if (strlen(target.password) > 0) {
-                if (pass != target.password) {
-                    this.print("login: authentication failed");
-                    this.game.addTrace(trace_login_fail());
-                    return 0;
-                }
-            }
-        }
-
-        let c1: string = "Connecting to ";
-        let c3: string = " ...";
-        let l1: string = cat3(c1, ip, c3);
-        this.print(l1);
-        let lg: string = "Login: ";
-        let mname: string = target.name;
-        let l2: string = cat2(lg, mname);
-        this.print(l2);
-        target.owned = 1;
-        net.moveTo(target);
-        this.refreshPrompt();
-
-        if (target.isTarget == 1) {
-            this.print("This is it. find the data with ls.");
-        }
-    }
-
-    // ls: 現在地のファイル一覧（自分以外のマシンには logs/ もある）
-    func cmdLs() {
-        let cur: Machine = this.game.network.current;
-        var i: int = 0;
-        while (i < cur.files.length) {
-            let indent: string = "  ";
-            let f: string = cur.files[i];
-            let line: string = cat2(indent, f);
-            this.print(line);
-            i = i + 1;
-        }
-        if (this.hasLogs(cur) == 1) {
-            this.print("  logs/");
-        }
-        if (cur.files.length == 0) {
-            if (this.hasLogs(cur) == 0) {
-                this.print("  (empty)");
-            }
-        }
-    }
-
-    func hasLogs(m: Machine) -> int {
-        let home: Machine = this.game.network.machines[0];
-        if (m.ip == home.ip) { return 0; }
-        if (m.logsCleared == 1) { return 0; }
-        return 1;
-    }
-
-    // cat <file>: 中身を 1 行ずつ出す。最終サーバーの目的のファイルならクリア
-    func cmdCat(args: string) {
-        if (strlen(args) == 0) {
-            this.print("usage: cat <file>");
-            return 0;
-        }
-        let cur: Machine = this.game.network.current;
-        if (args == "logs") {
-            this.print("cat: logs: is a directory (try: rm logs)");
-            return 0;
-        }
-        if (args == "logs/") {
-            this.print("cat: logs/: is a directory (try: rm logs)");
-            return 0;
-        }
-        let idx: int = cur.fileIndex(args);
-        if (idx < 0) {
-            this.printError("cat", args, "no such file");
-            return 0;
-        }
-        this.printText(cur.fileTexts[idx]);
-        if (cur.isTarget == 1) {
-            if (args == cur.targetFile) {
-                this.game.state = state_clear();
-            }
-        }
-    }
-
-    // '\n' で区切って 1 行ずつ print する
+    // システムの出力（全部緑）。'\n' で複数行に分ける
     func printText(text: string) {
         let n: int = strlen(text);
         var start: int = 0;
@@ -469,48 +71,24 @@ class TerminalComponent: Component {
             if (i < n) { c = text[i]; }
             if (c == 10) {
                 let line: string = str_sub(text, start, i - start);
-                this.print(line);
+                this.lines.push(line);
+                this.splits.push(strlen(line));
                 start = i + 1;
             }
             i = i + 1;
         }
     }
 
-    // rm logs: 現在地に残った自分の痕跡を消す（各マシン 1 回、TRACE -15%）
-    func cmdRm(args: string) {
-        var cur: Machine = this.game.network.current;
-        var isLogs: int = 0;
-        if (args == "logs") { isLogs = 1; }
-        if (args == "logs/") { isLogs = 1; }
-        if (isLogs == 0) {
-            if (strlen(args) == 0) {
-                this.print("usage: rm logs");
-            } else {
-                this.printError("rm", args, "permission denied");
-            }
-            return 0;
-        }
-        if (this.hasLogs(cur) == 0) {
-            this.print("rm: no logs here");
-            return 0;
-        }
-        cur.logsCleared = 1;
-        this.game.addTrace(0 - trace_rm_logs());
-        this.print("access logs removed. TRACE -15%");
+    // 実行したコマンド行（プロンプトは緑、コマンドは水色）
+    func printCommand(prompt: string, cmd: string) {
+        let full: string = cat2(prompt, cmd);
+        this.lines.push(full);
+        this.splits.push(strlen(prompt));
     }
 
-    func cmdLogout() {
-        let ok: int = this.game.network.back();
-        if (ok == 0) {
-            this.print("logout: not connected to a remote host");
-            return 0;
-        }
-        let cur: Machine = this.game.network.current;
-        let b1: string = "Connection closed. Back to ";
-        let ip: string = cur.ip;
-        let b2: string = cat2(b1, ip);
-        this.print(b2);
-        this.refreshPrompt();
+    func clearScreen() {
+        this.lines = [];
+        this.splits = [];
     }
 
     // ---- 入力 ----
@@ -543,7 +121,9 @@ class TerminalComponent: Component {
     func submitLine() {
         let line: string = this.input;
         this.input = "";
-        this.runCommand(line);
+        let prompt: string = this.view.prompt;
+        this.printCommand(prompt, line);
+        this.view.sendCommand(line);
     }
 
     func handleInput() {
@@ -551,65 +131,37 @@ class TerminalComponent: Component {
         if (st == null) { return 0; }
 
         // クリア / ゲームオーバー後は Enter で最初から
-        if (this.game.state != state_playing()) {
+        if (this.view.isEnded() == 1) {
             if (st.enter > 0) {
-                this.game.reset();
-                this.reboot();
+                this.clearScreen();
+                this.input = "";
+                this.pendingEnter = 0;
+                this.view.reboot();
             }
             return 0;
         }
+        // 起動中は入力を受け付けない
+        if (this.view.isPlaying() == 0) { return 0; }
 
         this.editLine(st);
         if (st.enter > 0) {
-            if (this.game.jobActive == 1) {
+            if (this.view.busy == 1) {
                 this.pendingEnter = 1;
             } else {
                 this.submitLine();
             }
         }
-    }
-
-    // クリア / ゲームオーバーになった瞬間に 1 回だけメッセージを出す
-    func checkEnd() {
-        if (this.endShown == 1) { return 0; }
-        if (this.game.state == state_over()) {
-            this.print("");
-            this.print("*** TRACE COMPLETE. CONNECTION TERMINATED ***");
-            this.endShown = 1;
-        }
-        if (this.game.state == state_clear()) {
-            this.print("");
-            this.print("*** PROJECT ORPHEUS DOWNLOADED ***");
-            this.endShown = 1;
+        if (this.pendingEnter == 1) {
+            if (this.view.busy == 0) {
+                this.pendingEnter = 0;
+                this.submitLine();
+            }
         }
     }
 
     override func update() {
         this.frame = this.frame + 1;
-        if (this.booted == 1) {
-            if (this.game.stepCrack() == 1) {
-                this.finishCrack();
-                if (this.pendingEnter == 1) {
-                    this.pendingEnter = 0;
-                    this.submitLine();
-                }
-            }
-            this.handleInput();
-            this.checkEnd();
-            return 0;
-        }
-
-        if (this.bootIndex < this.bootLines.length) {
-            this.bootTimer = this.bootTimer + 1;
-            let wait: int = this.bootDelays[this.bootIndex];
-            if (this.bootTimer >= wait) {
-                this.print(this.bootLines[this.bootIndex]);
-                this.bootIndex = this.bootIndex + 1;
-                this.bootTimer = 0;
-            }
-        } else {
-            this.booted = 1;
-        }
+        this.handleInput();
     }
 
     // ---- 描画 ----
@@ -625,7 +177,7 @@ class TerminalComponent: Component {
 
     // crack の進捗: "cracking 10.0.0.5:22 [#####.....] 45%"
     func drawProgress(ren: pointer, py: int) {
-        let label: string = this.game.jobLabel;
+        let label: string = this.view.jobLabel;
         this.font.drawText(ren, label, this.x, py, term_green_r(), term_green_g(), term_green_b());
         let bx: int = this.x + this.font.textWidth(label) + this.font.advance();
         let bw: int = 160;
@@ -634,21 +186,21 @@ class TerminalComponent: Component {
         glinda_draw_rect(ren, bx, py + bh - 1, bw, 1, term_green_r(), term_green_g(), term_green_b(), 255);
         glinda_draw_rect(ren, bx, py, 1, bh, term_green_r(), term_green_g(), term_green_b(), 255);
         glinda_draw_rect(ren, bx + bw - 1, py, 1, bh, term_green_r(), term_green_g(), term_green_b(), 255);
-        let fill: int = this.game.jobScaled(bw - 4);
+        let fill: int = this.view.jobScaled(bw - 4);
         glinda_draw_rect(ren, bx + 2, py + 2, fill, bh - 4, term_cyan_r(), term_cyan_g(), term_cyan_b(), 255);
-        let pct: int = this.game.jobScaled(100);
         let nx: int = bx + bw + this.font.advance();
-        let nw: int = this.font.drawNumber(ren, pct, nx, py, term_green_r(), term_green_g(), term_green_b());
+        let nw: int = this.font.drawNumber(ren, this.view.jobProgress, nx, py, term_green_r(), term_green_g(), term_green_b());
         this.font.drawChar(ren, 37, nx + nw, py, term_green_r(), term_green_g(), term_green_b());
     }
 
     override func render(ren: pointer) {
         let lh: int = this.font.lineHeight();
         let total: int = this.lines.length;
+        let playing: int = this.view.isPlaying();
 
         // プロンプト（または進捗）の行も 1 行使うので、表示できるログは maxLines - 1 行
         var visible: int = this.maxLines;
-        if (this.booted == 1) { visible = visible - 1; }
+        if (playing == 1) { visible = visible - 1; }
         var first: int = total - visible;
         if (first < 0) { first = 0; }
 
@@ -660,22 +212,49 @@ class TerminalComponent: Component {
             i = i + 1;
         }
 
-        if (this.booted == 0) { return 0; }
+        if (playing == 0) { return 0; }
         let py: int = this.y + row * lh;
-        if (this.game.jobActive == 1) {
+        if (this.view.busy == 1) {
             this.drawProgress(ren, py);
             return 0;
         }
-        if (this.game.state != state_playing()) { return 0; }
 
-        this.font.drawText(ren, this.prompt, this.x, py, term_green_r(), term_green_g(), term_green_b());
-        let ix: int = this.x + this.font.textWidth(this.prompt);
+        let prompt: string = this.view.prompt;
+        this.font.drawText(ren, prompt, this.x, py, term_green_r(), term_green_g(), term_green_b());
+        let ix: int = this.x + this.font.textWidth(prompt);
         this.font.drawText(ren, this.input, ix, py, term_cyan_r(), term_cyan_g(), term_cyan_b());
 
         // 0.5 秒ごとに点滅するブロックカーソル
         if ((this.frame / 30) % 2 == 0) {
             let cx: int = ix + this.font.textWidth(this.input);
             glinda_draw_rect(ren, cx, py, this.font.advance() - 1, 7 * this.font.scale, term_green_r(), term_green_g(), term_green_b(), 255);
+        }
+    }
+}
+
+// スクリプトの term_print / term_clear を画面の端末につなぐ
+class TerminalSink : TermSink {
+    var term: TerminalComponent?;
+
+    constructor() {
+        this.term = null;
+    }
+
+    func attach(t: TerminalComponent) {
+        this.term = t;
+    }
+
+    override func printText(text: string) {
+        var t: TerminalComponent? = this.term;
+        if (t != null) {
+            t.printText(text);
+        }
+    }
+
+    override func clear() {
+        var t: TerminalComponent? = this.term;
+        if (t != null) {
+            t.clearScreen();
         }
     }
 }

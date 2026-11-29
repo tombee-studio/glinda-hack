@@ -1,0 +1,537 @@
+// ============================================================================
+// glinda-hack — game logic and stage 1, written in Munchkin
+//
+// The Dorothy host (src/) only draws the terminal, icons, trace gauge and
+// CRT effect, and edits the input line. Everything the game decides lives here.
+//
+// Host -> script: on command(line)  each line the player enters
+// Script -> host: term_print / term_clear, plus the game.* variables below
+//                 (state, prompt, trace, busy, job_label, job_progress, cur)
+// Host helpers:   get / set / call / word / rest / unquote / pad / len /
+//                 list_count / list_item / list_has / list_drop_last
+//
+// Notes on Munchkin:
+//   - Strings cannot contain double quotes. Write newlines directly inside the string.
+//   - An undefined name evaluates to its own name as a string, so watch for typos.
+//   - There are no functions. Use on <name>(arg) handlers and call("<name>", arg) instead;
+//     results come back through game.* variables.
+// ============================================================================
+
+// ---------------------------------------------------------------------------
+// Stage 1: steal Project ORPHEUS from Kurogane Denshi
+//
+//   m0 192.168.11.3   your PC-98 (memo.txt)
+//    └ m1 192.168.11.8   NIGHT OWL BBS (Lv1)  board.txt
+//       ├ m2 192.168.11.21  FM-TOWNS (Lv1, dead end)  diary.txt: founded 1987
+//       └ m3 172.16.0.1     KUROGANE-GW (Lv2)  routes.txt
+//          ├ m4 10.0.0.5    MX-SERVER (Lv2)  inbox.txt: <codename>-<year>
+//          └ m5 10.0.0.7    DEV-WS (Lv1)  todo.txt: ORPHEUS
+//             └ m6 10.0.0.99  MAINFRAME (Lv3, hidden)  orpheus.dat
+// ---------------------------------------------------------------------------
+
+entity m0 {
+    var ip: string = "192.168.11.3";
+    var name: string = "NEC_PC-1998";
+    var user: string = "tomoya";
+    var password: string = "";
+    var level: int = 1;
+    var ports: string = "";
+    var portnums: string = "";
+    var links: string = "m1";
+    var hidden: int = 0;
+    var target: int = 0;
+    var discovered: int = 1;
+    var owned: int = 1;
+    var logs_cleared: int = 1;
+    var files: string = "memo.txt";
+    var file0: string = "From: an old friend
+Kurogane Denshi hides 'Project ORPHEUS' on its
+mainframe. Their network is reachable through the
+BBS host on our LAN. Start with: scan
+Every move raises TRACE. On hosts you own,
+'rm logs' erases your traces (-15%, once each).";
+}
+
+entity m1 {
+    var ip: string = "192.168.11.8";
+    var name: string = "PC-9821";
+    var user: string = "guest";
+    var password: string = "nightowl";
+    var level: int = 1;
+    var ports: string = "23/telnet";
+    var portnums: string = "23";
+    var links: string = "m0,m2,m3";
+    var hidden: int = 0;
+    var target: int = 0;
+    var discovered: int = 0;
+    var owned: int = 0;
+    var logs_cleared: int = 0;
+    var files: string = "board.txt";
+    var file0: string = "[NIGHT OWL BBS]
+#102 hiro: my FM-TOWNS is on this LAN now
+#103 anon: hiro, your password is just your
+     machine name in lower case. change it!!
+#104 sysop: the Kurogane gateway is 172.16.0.1.
+     don't poke it. they log everything.";
+}
+
+entity m2 {
+    var ip: string = "192.168.11.21";
+    var name: string = "FM-TOWNS";
+    var user: string = "hiro";
+    var password: string = "fm-towns";
+    var level: int = 1;
+    var ports: string = "21/ftp";
+    var portnums: string = "21";
+    var links: string = "m1";
+    var hidden: int = 0;
+    var target: int = 0;
+    var discovered: int = 0;
+    var owned: int = 0;
+    var logs_cleared: int = 0;
+    var files: string = "diary.txt";
+    var file0: string = "Mar 3: quit Kurogane Denshi today. Founded in
+1987 and nothing has changed since. Same old
+founding-year poster in every meeting room.
+Mar 9: Kenji still works on that secret thing
+at the dev lab. Good luck, Kenji.";
+}
+
+entity m3 {
+    var ip: string = "172.16.0.1";
+    var name: string = "KUROGANE-GW";
+    var user: string = "sysop";
+    var password: string = "gate2000";
+    var level: int = 2;
+    var ports: string = "22/ssh";
+    var portnums: string = "22";
+    var links: string = "m1,m4,m5";
+    var hidden: int = 0;
+    var target: int = 0;
+    var discovered: int = 0;
+    var owned: int = 0;
+    var logs_cleared: int = 0;
+    var files: string = "routes.txt";
+    var file0: string = "internal routes
+  10.0.0.5    mail server
+  10.0.0.7    dev workstation (kenji)
+  10.0.0.99   mainframe. does not answer scans.
+              reachable from the dev workstation.";
+}
+
+entity m4 {
+    var ip: string = "10.0.0.5";
+    var name: string = "MX-SERVER";
+    var user: string = "postmaster";
+    var password: string = "mx2000";
+    var level: int = 2;
+    var ports: string = "22/ssh 25/smtp";
+    var portnums: string = "22,25";
+    var links: string = "m3";
+    var hidden: int = 0;
+    var target: int = 0;
+    var discovered: int = 0;
+    var owned: int = 0;
+    var logs_cleared: int = 0;
+    var files: string = "inbox.txt";
+    var file0: string = "From: admin@kurogane
+To: all-staff
+Subject: mainframe root password policy
+Root passwords are now <codename>-<the year
+we were founded>, all lower case.
+Example: apollo-1999";
+}
+
+entity m5 {
+    var ip: string = "10.0.0.7";
+    var name: string = "DEV-WS";
+    var user: string = "kenji";
+    var password: string = "kenji77";
+    var level: int = 1;
+    var ports: string = "22/ssh";
+    var portnums: string = "22";
+    var links: string = "m3,m6";
+    var hidden: int = 0;
+    var target: int = 0;
+    var discovered: int = 0;
+    var owned: int = 0;
+    var logs_cleared: int = 0;
+    var files: string = "todo.txt";
+    var file0: string = "TODO
+- finish the ORPHEUS loader before review
+- ask admin why the mainframe rejects my pw
+- ORPHEUS is a codename. never write it down
+  (oops)";
+}
+
+entity m6 {
+    var ip: string = "10.0.0.99";
+    var name: string = "MAINFRAME";
+    var user: string = "root";
+    var password: string = "orpheus-1987";
+    var level: int = 3;
+    var ports: string = "22/ssh";
+    var portnums: string = "22";
+    var links: string = "m5";
+    var hidden: int = 1;
+    var target: int = 1;
+    var goal: string = "orpheus.dat";
+    var discovered: int = 0;
+    var owned: int = 0;
+    var logs_cleared: int = 0;
+    var files: string = "orpheus.dat";
+    var file0: string = "PROJECT ORPHEUS  -  CLASSIFIED
+  a mind uploaded into a terminal never sleeps.
+  ...downloading 640KB ... done.";
+}
+
+// ---------------------------------------------------------------------------
+// Game progression
+// ---------------------------------------------------------------------------
+
+scenario game {
+    var machine_count: int = 7;
+    var cur: string = "m0";          // current machine
+    var history: string = "";        // where logout returns to ("m0,m1")
+    var trace: float = 0.0;          // trace gauge (%)
+    var state: string = "boot";      // boot / play / clear / over
+    var prompt: string = "";
+    var busy: int = 0;               // 1 while a crack is running
+    var job_label: string = "";
+    var job_progress: int = 0;       // 0-100
+    var found: string = "";          // result of find_ip
+    var target: string = "";         // result of resolve
+
+    // Boot sequence
+    on start {
+        @wait 0.5;
+        term_print("Booting system...");
+        @wait 1.0;
+        term_print("Login: NEC_PC-1998");
+        @wait 0.6;
+        term_print("You have mail. type: cat memo.txt  (help: help)");
+        call("update_prompt", 0);
+        game.state = "play";
+    }
+
+    // --- subroutines ---------------------------------------------------------
+
+    on update_prompt(unused) {
+        game.prompt = get(game.cur + ".user") + "@" + get(game.cur + ".ip") + ":~$ ";
+    }
+
+    // Changes to TRACE always go through here. Hitting 100% means game over.
+    // (Writing this as when(...) would re-evaluate the condition every frame and keep allocating memory, so it lives here.)
+    on add_trace(amount) {
+        game.trace += amount;
+        if (game.trace < 0.0) {
+            game.trace = 0.0;
+        }
+        if (game.trace >= 100.0 && game.state == "play") {
+            game.trace = 100.0;
+            game.state = "over";
+            game.busy = 0;
+            term_print("");
+            term_print("*** TRACE COMPLETE. CONNECTION TERMINATED ***");
+        }
+    }
+
+    // Look up a machine by IP and put its id in game.found ("" if none)
+    on find_ip(ip) {
+        var i: int = 0;
+        game.found = "";
+        while (i < game.machine_count) {
+            var id: string = "m" + i;
+            if (get(id + ".ip") == ip) {
+                game.found = id;
+            }
+            i += 1;
+        }
+    }
+
+    // "<cmd> <ip>": put the machine in game.target only if it links to the current one.
+    // A hidden machine can be reached directly once you know its IP
+    on resolve(req) {
+        var cmd: string = word(req, 0);
+        var ip: string = word(req, 1);
+        game.target = "";
+        call("find_ip", ip);
+        if (game.found == "") {
+            term_print(cmd + ": " + ip + ": no route to host");
+        } else {
+            var id: string = game.found;
+            if (list_has(get(game.cur + ".links"), id) == 0) {
+                if (get(id + ".discovered") == 1) {
+                    term_print(cmd + ": " + ip + ": not linked to this machine");
+                } else {
+                    term_print(cmd + ": " + ip + ": no route to host");
+                }
+            } else {
+                set(id + ".discovered", 1);
+                game.target = id;
+            }
+        }
+    }
+
+    // --- command dispatch ----------------------------------------------------
+
+    on command(line) {
+        var cmd: string = word(line, 0);
+        if (game.state != "play") {
+            cmd = "";
+        }
+        if (cmd == "") {
+            cmd = "";
+        } else if (cmd == "scan") {
+            call("cmd_scan", line);
+        } else if (cmd == "probe") {
+            call("cmd_probe", line);
+        } else if (cmd == "crack") {
+            call("cmd_crack", line);
+        } else if (cmd == "login") {
+            call("cmd_login", line);
+        } else if (cmd == "logout") {
+            call("cmd_logout", line);
+        } else if (cmd == "ls") {
+            call("cmd_ls", line);
+        } else if (cmd == "cat") {
+            call("cmd_cat", line);
+        } else if (cmd == "rm") {
+            call("cmd_rm", line);
+        } else if (cmd == "echo") {
+            term_print(unquote(rest(line, 1)));
+        } else if (cmd == "clear") {
+            term_clear();
+        } else if (cmd == "help") {
+            term_print("commands:");
+            term_print("  scan                   find machines linked to this one");
+            term_print("  probe <ip>             show security level and open ports");
+            term_print("  crack <ip> <port>      crack the password (takes time)");
+            term_print("  login <ip> [password]  take over a machine");
+            term_print("  logout                 back to the previous machine");
+            term_print("  ls / cat <file>        list / read files on this machine");
+            term_print("  rm logs                erase your traces here (-15% TRACE)");
+            term_print("  echo <text> / clear / help");
+            term_print("every scan, probe, crack and failed login raises TRACE.");
+        } else {
+            term_print(cmd + ": command not found");
+        }
+    }
+
+    // scan: list machines linked to the current one (+2%)
+    on cmd_scan(line) {
+        var links: string = get(game.cur + ".links");
+        var n: int = list_count(links);
+        var i: int = 0;
+        var shown: int = 0;
+        term_print("Scanning from " + get(game.cur + ".ip") + " ...");
+        call("add_trace", 2);
+        while (i < n) {
+            var id: string = list_item(links, i);
+            var listed: int = 1;
+            if (get(id + ".hidden") == 1 && get(id + ".discovered") == 0) {
+                listed = 0;
+            }
+            if (listed == 1) {
+                var tag: string = "";
+                if (get(id + ".discovered") == 0) {
+                    tag = "  (new)";
+                } else if (get(id + ".owned") == 1) {
+                    tag = "  (owned)";
+                }
+                term_print("  " + pad(get(id + ".ip"), 16) + get(id + ".name") + tag);
+                set(id + ".discovered", 1);
+                shown += 1;
+            }
+            i += 1;
+        }
+        if (shown == 0) {
+            term_print("  no hosts found");
+        }
+    }
+
+    // probe <ip>: security level and open ports (+3%)
+    on cmd_probe(line) {
+        var ip: string = word(line, 1);
+        if (ip == "") {
+            term_print("usage: probe <ip>");
+        } else {
+            call("resolve", "probe " + ip);
+            if (game.target != "") {
+                var id: string = game.target;
+                call("add_trace", 3);
+                term_print(get(id + ".name") + " (" + ip + ")");
+                term_print("  security level: " + get(id + ".level"));
+                term_print("  open ports: " + get(id + ".ports"));
+                if (get(id + ".level") >= 3) {
+                    term_print("  encryption: strong (crack will not work)");
+                }
+            }
+        }
+    }
+
+    // crack <ip> <port>: crack the password over time (Lv1 3s +8%, Lv2 6s +16%)
+    on cmd_crack(line) {
+        var ip: string = word(line, 1);
+        var port: string = word(line, 2);
+        if (port == "") {
+            term_print("usage: crack <ip> <port>");
+        } else {
+            call("resolve", "crack " + ip);
+            if (game.target != "") {
+                var id: string = game.target;
+                if (get(id + ".owned") == 1) {
+                    term_print("crack: " + ip + ": already owned");
+                } else if (list_has(get(id + ".portnums"), port) == 0) {
+                    term_print("crack: " + ip + ": port " + port + " is closed");
+                } else if (get(id + ".level") >= 3) {
+                    term_print("crack: " + ip + ": encryption too strong. find the password another way");
+                } else {
+                    var frames: int = 180;
+                    var total: float = 8.0;
+                    if (get(id + ".level") == 2) {
+                        frames = 360;
+                        total = 16.0;
+                    }
+                    game.busy = 1;
+                    game.job_label = "cracking " + ip + ":" + port;
+                    game.job_progress = 0;
+                    // Raise TRACE every 10 frames. Every call() creates a fiber that
+                    // Munchkin never discards, so we avoid calling it every frame.
+                    var f: int = 0;
+                    while (f < frames && game.state == "play") {
+                        @wait 0.016;
+                        f += 1;
+                        game.job_progress = f * 100 / frames;
+                        if (f % 10 == 0) {
+                            call("add_trace", total * 10.0 / frames);
+                        }
+                    }
+                    game.busy = 0;
+                    if (game.state == "play") {
+                        term_print(game.job_label + " ... done");
+                        term_print("  password found: " + get(id + ".password"));
+                    }
+                }
+            }
+        }
+    }
+
+    // login <ip> [password]: take over a machine (+10% on failure)
+    on cmd_login(line) {
+        var ip: string = word(line, 1);
+        var pass: string = word(line, 2);
+        if (ip == "") {
+            term_print("usage: login <ip> [password]");
+        } else if (ip == get(game.cur + ".ip")) {
+            term_print("login: already logged in here");
+        } else {
+            call("resolve", "login " + ip);
+            if (game.target != "") {
+                var id: string = game.target;
+                var ok: int = 1;
+                if (get(id + ".owned") == 0 && len(get(id + ".password")) > 0) {
+                    if (pass != get(id + ".password")) {
+                        ok = 0;
+                    }
+                }
+                if (ok == 0) {
+                    term_print("login: authentication failed");
+                    call("add_trace", 10);
+                } else {
+                    term_print("Connecting to " + ip + " ...");
+                    term_print("Login: " + get(id + ".name"));
+                    set(id + ".owned", 1);
+                    if (game.history == "") {
+                        game.history = game.cur;
+                    } else {
+                        game.history = game.history + "," + game.cur;
+                    }
+                    game.cur = id;
+                    call("update_prompt", 0);
+                    if (get(id + ".target") == 1) {
+                        term_print("This is it. find the data with ls.");
+                    }
+                }
+            }
+        }
+    }
+
+    // logout: back to the previous machine
+    on cmd_logout(line) {
+        if (game.history == "") {
+            term_print("logout: not connected to a remote host");
+        } else {
+            game.cur = list_item(game.history, list_count(game.history) - 1);
+            game.history = list_drop_last(game.history);
+            term_print("Connection closed. Back to " + get(game.cur + ".ip"));
+            call("update_prompt", 0);
+        }
+    }
+
+    // ls: files on the current machine (logs/ too if your traces remain)
+    on cmd_ls(line) {
+        var files: string = get(game.cur + ".files");
+        var n: int = list_count(files);
+        var i: int = 0;
+        while (i < n) {
+            term_print("  " + list_item(files, i));
+            i += 1;
+        }
+        var logs: int = 0;
+        if (get(game.cur + ".logs_cleared") == 0) {
+            logs = 1;
+            term_print("  logs/");
+        }
+        if (n == 0 && logs == 0) {
+            term_print("  (empty)");
+        }
+    }
+
+    // cat <file>: read a file. Reading the target file on the final server clears the game
+    on cmd_cat(line) {
+        var fname: string = word(line, 1);
+        if (fname == "") {
+            term_print("usage: cat <file>");
+        } else if (fname == "logs" || fname == "logs/") {
+            term_print("cat: " + fname + ": is a directory (try: rm logs)");
+        } else {
+            var files: string = get(game.cur + ".files");
+            var n: int = list_count(files);
+            var i: int = 0;
+            var idx: int = -1;
+            while (i < n) {
+                if (list_item(files, i) == fname) {
+                    idx = i;
+                }
+                i += 1;
+            }
+            if (idx < 0) {
+                term_print("cat: " + fname + ": no such file");
+            } else {
+                term_print(get(game.cur + ".file" + idx));
+                if (get(game.cur + ".target") == 1 && fname == get(game.cur + ".goal")) {
+                    game.state = "clear";
+                    term_print("");
+                    term_print("*** PROJECT ORPHEUS DOWNLOADED ***");
+                }
+            }
+        }
+    }
+
+    // rm logs: erase your traces on the current machine (-15%, once per machine)
+    on cmd_rm(line) {
+        var what: string = word(line, 1);
+        if (what == "") {
+            term_print("usage: rm logs");
+        } else if (what != "logs" && what != "logs/") {
+            term_print("rm: " + what + ": permission denied");
+        } else if (get(game.cur + ".logs_cleared") == 1) {
+            term_print("rm: no logs here");
+        } else {
+            set(game.cur + ".logs_cleared", 1);
+            call("add_trace", -15);
+            term_print("access logs removed. TRACE -15%");
+        }
+    }
+}

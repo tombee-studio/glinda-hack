@@ -20,3 +20,6 @@ func icons_y() -> int { return 252; }
 
 // 追跡ゲージの高さ
 func gauge_y() -> int { return 408; }
+
+// ゲームのロジックとステージ（プロジェクトのフォルダから起動する前提の相対パス）
+func script_path() -> string { return "scripts/game.mck"; }

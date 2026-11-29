@@ -7,6 +7,7 @@ SDL_FLAGS   := $(shell pkg-config --cflags --libs sdl2)
 TARGET := build/glinda-hack
 SRCS   := $(wildcard src/*.dorothy)
 GLINDA := lib/glinda.dorothy
+MUNCHKIN := lib/munchkin.dorothy
 
 .PHONY: all run shot check clean
 
@@ -17,7 +18,12 @@ $(GLINDA):
 	mkdir -p lib
 	ln -sf $(DOROTHY_DIR)/frameworks/glinda/glinda.dorothy $@
 
-$(TARGET): $(SRCS) $(GLINDA)
+# Munchkin（スクリプト言語）も同じくリンクで参照する
+$(MUNCHKIN):
+	mkdir -p lib
+	ln -sf $(DOROTHY_DIR)/frameworks/munchkin/munchkin.dorothy $@
+
+$(TARGET): $(SRCS) $(GLINDA) $(MUNCHKIN)
 	mkdir -p build
 	$(DOROTHY) --emit-llvm src/main.dorothy > build/game.ll
 	$(CLANG) -x ir build/game.ll -o $@ $(SDL_FLAGS)

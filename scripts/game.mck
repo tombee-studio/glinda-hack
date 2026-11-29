@@ -1,7 +1,7 @@
 // ============================================================================
 // glinda-hack — game logic and stage 1, written in Munchkin
 //
-// The Dorothy host (src/) only draws the terminal, icons, trace gauge and
+// The Dorothy host (src/) only draws the terminal, network map, trace gauge and
 // CRT effect, and edits the input line. Everything the game decides lives here.
 //
 // Host -> script: on command(line)  each line the player enters
@@ -27,7 +27,31 @@
 //          ├ m4 10.0.0.5    MX-SERVER (Lv2)  inbox.txt: <codename>-<year>
 //          └ m5 10.0.0.7    DEV-WS (Lv1)  todo.txt: ORPHEUS
 //             └ m6 10.0.0.99  MAINFRAME (Lv3, hidden)  orpheus.dat
+//
+// Network map (drawn by the host under the terminal):
+//   kind  "pc" = dot, "router" = diamond
+//   lan   which LAN box the machine sits in ("" = outside any LAN)
+//   mx/my position inside the map area (640 x 158, origin at the top left)
+//   Lines follow `links`. A line runs vertically from the upper machine,
+//   then horizontally to the lower one.
 // ---------------------------------------------------------------------------
+
+// LANs: a dashed box with a label, shown once any machine inside is discovered
+entity lan0 {
+    var label: string = "HOME LAN 192.168.11.0/24";
+    var x: int = 48;
+    var y: int = 6;
+    var w: int = 204;
+    var h: int = 146;
+}
+
+entity lan1 {
+    var label: string = "KUROGANE LAN 10.0.0.0/24";
+    var x: int = 388;
+    var y: int = 6;
+    var w: int = 204;
+    var h: int = 146;
+}
 
 entity m0 {
     var ip: string = "192.168.11.3";
@@ -38,6 +62,10 @@ entity m0 {
     var ports: string = "";
     var portnums: string = "";
     var links: string = "m1";
+    var kind: string = "pc";
+    var lan: string = "lan0";
+    var mx: int = 90;
+    var my: int = 50;
     var hidden: int = 0;
     var target: int = 0;
     var discovered: int = 1;
@@ -61,6 +89,10 @@ entity m1 {
     var ports: string = "23/telnet";
     var portnums: string = "23";
     var links: string = "m0,m2,m3";
+    var kind: string = "pc";
+    var lan: string = "lan0";
+    var mx: int = 210;
+    var my: int = 50;
     var hidden: int = 0;
     var target: int = 0;
     var discovered: int = 0;
@@ -84,6 +116,10 @@ entity m2 {
     var ports: string = "21/ftp";
     var portnums: string = "21";
     var links: string = "m1";
+    var kind: string = "pc";
+    var lan: string = "lan0";
+    var mx: int = 130;
+    var my: int = 118;
     var hidden: int = 0;
     var target: int = 0;
     var discovered: int = 0;
@@ -106,6 +142,10 @@ entity m3 {
     var ports: string = "22/ssh";
     var portnums: string = "22";
     var links: string = "m1,m4,m5";
+    var kind: string = "router";
+    var lan: string = "";
+    var mx: int = 320;
+    var my: int = 50;
     var hidden: int = 0;
     var target: int = 0;
     var discovered: int = 0;
@@ -128,6 +168,10 @@ entity m4 {
     var ports: string = "22/ssh 25/smtp";
     var portnums: string = "22,25";
     var links: string = "m3";
+    var kind: string = "pc";
+    var lan: string = "lan1";
+    var mx: int = 450;
+    var my: int = 50;
     var hidden: int = 0;
     var target: int = 0;
     var discovered: int = 0;
@@ -151,6 +195,10 @@ entity m5 {
     var ports: string = "22/ssh";
     var portnums: string = "22";
     var links: string = "m3,m6";
+    var kind: string = "pc";
+    var lan: string = "lan1";
+    var mx: int = 450;
+    var my: int = 118;
     var hidden: int = 0;
     var target: int = 0;
     var discovered: int = 0;
@@ -173,6 +221,10 @@ entity m6 {
     var ports: string = "22/ssh";
     var portnums: string = "22";
     var links: string = "m5";
+    var kind: string = "pc";
+    var lan: string = "lan1";
+    var mx: int = 550;
+    var my: int = 118;
     var hidden: int = 1;
     var target: int = 1;
     var goal: string = "orpheus.dat";
@@ -191,6 +243,7 @@ entity m6 {
 
 scenario game {
     var machine_count: int = 7;
+    var lan_count: int = 2;
     var cur: string = "m0";          // current machine
     var history: string = "";        // where logout returns to ("m0,m1")
     var trace: float = 0.0;          // trace gauge (%)

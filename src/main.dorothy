@@ -56,8 +56,8 @@ func main() -> int {
     termEntity.addComponent(term);
     scene.addEntity(termEntity);
 
-    // ネットワーク上のマシン（表示のみ）
-    let view: NetworkViewComponent = NetworkViewComponent(gameView, font, screen_width(), icons_y(), bg_r(), bg_g(), bg_b());
+    // ネットワーク図: LAN・ルータ・マシンと、その間の線（表示のみ）
+    let view: NetworkViewComponent = NetworkViewComponent(gameView, font, map_x(), map_y());
     let viewEntity: Entity = Entity();
     viewEntity.addComponent(view);
     scene.addEntity(viewEntity);

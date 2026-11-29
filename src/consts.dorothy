@@ -15,8 +15,9 @@ func log_area_y() -> int { return 48; }
 func log_max_lines() -> int { return 17; }
 func input_max_chars() -> int { return 56; }
 
-// マシンのアイコンを並べる高さ
-func icons_y() -> int { return 252; }
+// ネットワーク図の左上（幅 640 x 高さ 158。ゲージの上まで）
+func map_x() -> int { return 0; }
+func map_y() -> int { return 242; }
 
 // 追跡ゲージの高さ
 func gauge_y() -> int { return 408; }

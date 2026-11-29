@@ -36,7 +36,7 @@ ESC かウィンドウを閉じると終了する。スクリプトを相対パ�
 自分の端末から隣のマシンを見つけて乗っ取り、それを足場に奥へ進む。最終サーバーで目的のファイルを `cat` したらクリア。
 操作のたびに画面下の TRACE（追跡ゲージ）が上がり、100% で回線を切られてゲームオーバー。どちらも Enter で最初からやり直せる。
 
-画面中央には発見済みのマシンがアイコンで並ぶ（現在地 = 黄色、乗っ取り済み = 暗い黄色、それ以外 = 暗い紺）。5 台以上になると小さくなって折り返す。
+画面中央はネットワーク図。LAN は点線の枠、マシンは点（PC）かひし形（ルータ）で、つながっているマシンの間に線が引かれる。発見したものから図に現れる（現在地 = 黄色で枠が点滅、乗っ取り済み = 暗い黄色の塗りつぶし、未乗っ取り = 中抜き。乗っ取り済み同士の線は黄色）。
 
 | コマンド | 動作 | TRACE |
 | --- | --- | --- |
@@ -88,7 +88,7 @@ src/main.dorothy        アプリ・Munchkin ランタイム・Scene の組み�
 src/mck_funcs.dorothy   スクリプトから呼ぶホスト関数（term_print / get / set / call / word ...）
 src/game_view.dorothy   スクリプトの game.* とマシンの状態を描画用に読む
 src/terminal.dorothy    端末の表示と行編集（Enter でスクリプトの on command(line) へ渡す）
-src/network_view.dorothy マシンのアイコン表示
+src/network_view.dorothy ネットワーク図（LAN の枠・ルータ・マシン・線）
 src/hud.dorothy         追跡ゲージと、クリア / ゲームオーバーの表示
 src/app.dorothy         TerminalApp（GlindaApp を継承してメインループを差し替え、キー入力を渡す）
 src/input.dorothy       InputState（1 フレーム分の入力文字・Enter・Backspace）
@@ -110,7 +110,7 @@ build/                  生成物
 ## スクリプト（Munchkin）とホストのやりとり
 
 - ホスト → スクリプト: Enter で `on command(line)` を呼ぶ（`rt.triggerHandlers`）。クリア / ゲームオーバー後の Enter はスクリプトを読み直して最初から
-- スクリプト → ホスト: `term_print(text)` / `term_clear()` で端末に出力。表示に使う値は `game.*` 変数（`state` / `prompt` / `trace` / `busy` / `job_label` / `job_progress` / `cur`）と各マシンの `ip` / `discovered` / `owned` をホストが毎フレーム読む
+- スクリプト → ホスト: `term_print(text)` / `term_clear()` で端末に出力。表示に使う値は `game.*` 変数（`state` / `prompt` / `trace` / `busy` / `job_label` / `job_progress` / `cur`）と各マシンの `ip` / `discovered` / `owned` をホストが毎フレーム読む。ネットワーク図の配置は読み込み時に 1 回だけ読む（マシンの `kind`（pc / router）・`lan`・`mx` / `my`・`links` と、`game.lan_count` 個の `lan0`… の `label` / `x` / `y` / `w` / `h`）
 - Munchkin に無いものはホスト関数で補っている: 名前を組み立てた参照（`get("m" + i + ".ip")` / `set`）、サブルーチン（`call("find_ip", ip)` で `on find_ip(ip)` を実行し、結果は `game.found` などで返す）、文字列操作（`word` / `rest` / `unquote` / `pad` / `len` / `list_*`）
 
 ## Munchkin で気をつけること

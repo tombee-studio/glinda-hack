@@ -18,10 +18,11 @@ def check(expr_tokens):
             elif t in cls: cur.append(t)
         out.append(cur); return out
     # additive chain at this level
-    add_ops = [t for t in expr_tokens if t in ADD]
-    if len(add_ops) >= 2 and "-" in add_ops[:-1]:
-        issues.append("add:" + "".join(add_ops))
-    for ch in chains(expr_tokens, MUL, ADD | {",", "=", "<", ">", "==", "!=", "<=", ">=", "&&", "||", "?"}):
+    seps = {",", "=", "<", ">", "==", "!=", "<=", ">=", "&&", "||", "?"}
+    for add_ops in chains(expr_tokens, ADD, seps):
+        if len(add_ops) >= 2 and "-" in add_ops[:-1]:
+            issues.append("add:" + "".join(add_ops))
+    for ch in chains(expr_tokens, MUL, ADD | seps):
         if len(ch) >= 2 and any(o in "/%" for o in ch[:-1]) or (len(ch) >= 2 and ch[0] == "*" and any(o in "/%" for o in ch[1:])) or (len(ch)>=2 and any(o in "/%" for o in ch[1:])):
             if not all(o == "*" for o in ch):
                 issues.append("mul:" + "".join(ch))

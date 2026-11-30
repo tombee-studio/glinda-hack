@@ -7,8 +7,9 @@
 使い方:
   GH_STAGE=1 GH_TYPE="$(python3 tools/solution.py)" GH_SCREENSHOT=3240 ./build/glinda-hack
   GH_STAGE=2 GH_TYPE="$(python3 tools/solution.py 2)" GH_SCREENSHOT=<end> ./build/glinda-hack
+  GH_STAGE=3 GH_TYPE="$(python3 tools/solution.py 3)" GH_SCREENSHOT=<end> ./build/glinda-hack
   （GH_STAGE=<n> でそのステージから始める。0 = チュートリアル）
-  python3 tools/solution.py [1|2] --frames   # 主な場面のフレーム番号を表示
+  python3 tools/solution.py [1|2|3] --frames   # 主な場面のフレーム番号を表示
 """
 import sys
 
@@ -38,6 +39,18 @@ STEPS = {
         "login mizuki@10.30.0.5 hoshizora;", "cat notes.txt;",
         "login backup@10.30.0.9 hoshizora;", "ls;", "cat kagerou.dat;",
     ],
+    3: [
+        "~~", "scan;", "probe 198.51.100.1;", "crack 198.51.100.1 22;", WAIT_LV2,
+        "login gate@198.51.100.1 amagase-1999;", "cat hosts.txt;", "~~", "scan;",
+        "probe 10.40.0.2;", "crack 10.40.0.2 22;", WAIT_LV2,
+        "login syslog@10.40.0.2 rotate-daily;", "cat auth.log;", "rm logs;", "logout;",
+        "login root@10.40.0.1 t0koyo-gate;", "scan;",
+        "probe 10.50.0.21;", "crack 10.50.0.21 22;", WAIT_LV2,
+        "login kai@10.50.0.21 kai-nightshift;", "cat handover.txt;", "logout;",
+        "probe 10.50.0.30;", "crack 10.50.0.30 23;", WAIT_LV2,
+        "login monitor@10.50.0.30 watch;", "cat subject.log;", "logout;",
+        "login kai@10.50.0.21 x;", "login director@10.50.0.99 yomi;", "ls;", "cat tokoyo.dat;",
+    ],
 }
 
 # --frames で出す場面（その文字列を打ち終えた直後）
@@ -45,6 +58,9 @@ MARKERS = {
     1: [("brief", "~~"), ("routes", "cat routes.txt;scan;"), ("mainframe", "login root@10.0.0.99 orpheus-1987;ls;")],
     2: [("brief", "~~"), ("office", "rm logs;scan;"), ("lab", "login root@10.20.0.1 kagerou-lab-91;rm logs;scan;"),
         ("backup", "login backup@10.30.0.9 hoshizora;ls;")],
+    3: [("brief", "~~"), ("office", "cat hosts.txt;~~scan;"), ("logsrv", "cat auth.log;rm logs;"),
+        ("lab", "login root@10.40.0.1 t0koyo-gate;scan;"), ("monitor", "cat subject.log;"),
+        ("vault", "login director@10.50.0.99 yomi;ls;")],
 }
 
 START, PER_CHAR = 150, 4

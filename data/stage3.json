@@ -1,0 +1,273 @@
+{
+  "title": "PROJECT TOKOYO",
+  "start": "m0",
+  "intro": [
+    {"wait": 0.5, "text": "Booting system..."},
+    {"wait": 1.0, "text": "Login: NEC_PC-1998"},
+    {"wait": 0.6, "text": "type help for the list of commands."}
+  ],
+  "goal": [
+    {
+      "type": "hacked",
+      "machine": "m7",
+      "label": "recover the TOKOYO records from the Amagase Institute"
+    }
+  ],
+  "clear": {
+    "title": "ACCESS GRANTED",
+    "message": "*** PROJECT TOKOYO RECOVERED ***"
+  },
+  "mails": [
+    {
+      "id": "brief",
+      "from": "BOSS",
+      "subject": "Job: Project TOKOYO",
+      "text": "Remember ORPHEUS and KAGEROU? Both were sold to the same buyer: the Amagase Institute. They are putting the two together as project TOKOYO. I want to know what they built.\nTheir gateway is 198.51.100.1, linked to your PC. Start with: scan\nAmagase sends every machine's logs to one log server. rm logs does nothing on the other machines. Wiping that server is the only way to cut TRACE."
+    },
+    {
+      "id": "office",
+      "from": "BOSS",
+      "when": {"type": "hacked", "machine": "m1"},
+      "subject": "Through the gateway",
+      "text": "You're in. Wipe the log server (rm logs there, -30% TRACE) before it fills up with you.\nTheir research gateway has a root account you can't crack. But people type their password into the user field more often than you'd think, and every typo ends up in the logs. Read them before you wipe them."
+    },
+    {
+      "id": "lab",
+      "from": "BOSS",
+      "when": {"type": "hacked", "machine": "m4"},
+      "subject": "Inside the research LAN",
+      "text": "You're in the research LAN. Find out what TOKOYO is, and where they keep the records."
+    },
+    {
+      "id": "vault",
+      "from": "BOSS",
+      "when": {"type": "read", "machine": "m5", "file": "handover.txt"},
+      "subject": "The director's vault",
+      "text": "A vault that doesn't answer scans, and only the director logs in. If the subject has a name, someone who watches it all night will know it."
+    },
+    {
+      "id": "heat",
+      "from": "BOSS",
+      "when": {"type": "trace", "min": 60},
+      "subject": "They're onto you",
+      "text": "TRACE is past 60%. If you haven't wiped their log server yet, do it now. Then stop guessing passwords."
+    }
+  ],
+  "lans": [
+    {"id": "lan0", "label": "HOME LAN", "x": 24, "y": 18, "w": 100, "h": 122},
+    {"id": "lan1", "label": "AMAGASE OFFICE 10.40.0.0/24", "x": 200, "y": 6, "w": 196, "h": 146},
+    {"id": "lan2", "label": "RESEARCH 10.50.0.0/24", "x": 456, "y": 6, "w": 172, "h": 146}
+  ],
+  "machines": [
+    {
+      "id": "m0",
+      "name": "NEC_PC-1998",
+      "ip": "192.168.11.3",
+      "kind": "pc",
+      "lan": "lan0",
+      "pos": [74, 80],
+      "users": [
+        {"name": "tomoya", "password": ""}
+      ],
+      "level": 1,
+      "ports": [],
+      "links": ["m1"],
+      "files": []
+    },
+    {
+      "id": "m1",
+      "name": "AMAGASE-GW",
+      "ip": "198.51.100.1",
+      "kind": "router",
+      "lan": "",
+      "pos": [160, 80],
+      "users": [
+        {"name": "gate", "password": "amagase-1999"},
+        {"name": "root", "password": "tokoyo-gw-00", "crackable": false}
+      ],
+      "level": 2,
+      "ports": [
+        {"port": 22, "service": "ssh"}
+      ],
+      "links": ["m0", "m2", "m3", "m4"],
+      "remote_logs": true,
+      "files": [
+        {
+          "name": "hosts.txt",
+          "text": "hosts\n  10.40.0.2    LOG-SRV      (collects all logs)\n  10.40.0.12   LIBRARY\n  10.40.0.1    RESEARCH-GW  (root only)"
+        }
+      ],
+      "hack": [
+        {"type": "login"},
+        {"type": "read", "file": "hosts.txt"}
+      ]
+    },
+    {
+      "id": "m2",
+      "name": "LIBRARY",
+      "ip": "10.40.0.12",
+      "kind": "pc",
+      "lan": "lan1",
+      "pos": [270, 46],
+      "users": [
+        {"name": "librarian", "password": "shiori"}
+      ],
+      "level": 1,
+      "ports": [
+        {"port": 23, "service": "telnet"}
+      ],
+      "links": ["m1"],
+      "remote_logs": true,
+      "files": [
+        {
+          "name": "returns.txt",
+          "text": "overdue returns\n  'Orpheus and the Underworld'     director  (6 months)\n  'Yomotsu Hirasaka: a reader'     director  (6 months)\n  'Bodies Without Heat'            t.hayase\nnote: the director never returns anything."
+        }
+      ],
+      "hack": [
+        {"type": "login"},
+        {"type": "read", "file": "returns.txt"}
+      ]
+    },
+    {
+      "id": "m3",
+      "name": "LOG-SRV",
+      "ip": "10.40.0.2",
+      "kind": "pc",
+      "lan": "lan1",
+      "pos": [270, 120],
+      "users": [
+        {"name": "syslog", "password": "rotate-daily"}
+      ],
+      "level": 2,
+      "ports": [
+        {"port": 22, "service": "ssh"}
+      ],
+      "links": ["m1"],
+      "log_server": true,
+      "login_message": "LOG-SRV: collecting logs from 10.40.0.0/24 and 10.50.0.0/24",
+      "files": [
+        {
+          "name": "auth.log",
+          "text": "Mar 14 02:11:40 RESEARCH-GW login failed: user 't0koyo-gate'\nMar 14 02:11:52 RESEARCH-GW login ok: root\nMar 14 02:12:03 RESEARCH-GW root: cleared login history\nMar 14 02:40:17 LIBRARY     login ok: librarian"
+        }
+      ],
+      "hack": [
+        {"type": "login"},
+        {"type": "read", "file": "auth.log"}
+      ]
+    },
+    {
+      "id": "m4",
+      "name": "RESEARCH-GW",
+      "ip": "10.40.0.1",
+      "kind": "router",
+      "lan": "",
+      "pos": [425, 80],
+      "users": [
+        {"name": "root", "password": "t0koyo-gate"}
+      ],
+      "level": 3,
+      "ports": [
+        {"port": 22, "service": "ssh"}
+      ],
+      "links": ["m1", "m5", "m6"],
+      "remote_logs": true,
+      "files": [],
+      "hack": [
+        {
+          "type": "login",
+          "user": "root",
+          "label": "log in as root"
+        }
+      ]
+    },
+    {
+      "id": "m5",
+      "name": "LAB-TERM",
+      "ip": "10.50.0.21",
+      "kind": "pc",
+      "lan": "lan2",
+      "pos": [510, 46],
+      "users": [
+        {"name": "kai", "password": "kai-nightshift"}
+      ],
+      "level": 2,
+      "ports": [
+        {"port": 22, "service": "ssh"}
+      ],
+      "links": ["m4", "m7"],
+      "remote_logs": true,
+      "files": [
+        {
+          "name": "handover.txt",
+          "text": "night shift handover (kai)\n- the vault 10.50.0.99 is off the scan list. reach it from here\n- only the director logs in there: account 'director'\n- password = whatever the director named the subject. lower case\n- I don't know the name. MONITOR records everything it says"
+        }
+      ],
+      "hack": [
+        {"type": "login"},
+        {"type": "read", "file": "handover.txt"}
+      ]
+    },
+    {
+      "id": "m6",
+      "name": "MONITOR",
+      "ip": "10.50.0.30",
+      "kind": "pc",
+      "lan": "lan2",
+      "pos": [510, 120],
+      "users": [
+        {"name": "monitor", "password": "watch"}
+      ],
+      "level": 2,
+      "ports": [
+        {"port": 23, "service": "telnet"}
+      ],
+      "links": ["m4"],
+      "remote_logs": true,
+      "files": [
+        {
+          "name": "subject.log",
+          "text": "SUBJECT: ORPHEUS-02 in KAGEROU frame #3\n03:00 subject awake. asks for the lights off\n03:12 the director came in again, called it 'Yomi'\n03:14 subject: that is not my name\n03:40 subject asked who is reading this log"
+        }
+      ],
+      "hack": [
+        {"type": "login"},
+        {"type": "read", "file": "subject.log"}
+      ]
+    },
+    {
+      "id": "m7",
+      "name": "VAULT",
+      "ip": "10.50.0.99",
+      "kind": "pc",
+      "lan": "lan2",
+      "pos": [590, 80],
+      "users": [
+        {"name": "director", "password": "yomi"}
+      ],
+      "level": 3,
+      "ports": [
+        {"port": 22, "service": "ssh"}
+      ],
+      "links": ["m5"],
+      "hidden": true,
+      "remote_logs": true,
+      "login_message": "Vault unlocked. Welcome back, director.",
+      "files": [
+        {
+          "name": "tokoyo.dat",
+          "text": "PROJECT TOKOYO  -  FINAL REPORT\n  mind: ORPHEUS-02     body: KAGEROU frame #3\n  status: awake, 211 days\n  ...downloading 3.1MB ... done.\n  (it says hello.)"
+        }
+      ],
+      "hack": [
+        {"type": "login", "user": "director"},
+        {
+          "type": "read",
+          "file": "tokoyo.dat",
+          "label": "download tokoyo.dat (cat it)"
+        }
+      ]
+    }
+  ]
+}

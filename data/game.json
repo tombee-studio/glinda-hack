@@ -3,6 +3,7 @@
   "stages": [
     "data/tutorial.json",
     "data/stage1.json",
-    "data/stage2.json"
+    "data/stage2.json",
+    "data/stage3.json"
   ]
 }

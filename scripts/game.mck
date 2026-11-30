@@ -15,7 +15,7 @@
 //                 data / data_count / check / report   (stage JSON, see src/stage_data.dorothy)
 //
 // Variables on each machine instance (set by the host from the JSON):
-//   ip name level ports portnums links hidden remote_logs login_message
+//   ip name level ports portnums links hidden remote_logs log_server login_message
 //   users ("guest,sysop") pass_<user> crack_user first_user
 //   files file0 file1 ...
 //   discovered owned(= fully hacked) access(= logged in once) access_users logs_cleared
@@ -549,7 +549,8 @@ scenario game {
     }
 
     // rm logs: erase your traces on the current machine (-15%, once per machine).
-    // Machines with "remote_logs": true keep no local logs, so this does nothing there
+    // Machines with "remote_logs": true keep no local logs, so this does nothing there.
+    // A machine with "log_server": true collects the other machines' logs: -30% there
     on cmd_rm(line) {
         var what: string = word(line, 1);
         if (what == "") {
@@ -560,6 +561,10 @@ scenario game {
             term_print("rm: no logs here");
         } else if (get(game.cur + ".remote_logs") == 1) {
             term_print("rm: logs here go straight to a log server. nothing to erase");
+        } else if (get(game.cur + ".log_server") == 1) {
+            set(game.cur + ".logs_cleared", 1);
+            call("add_trace", -30);
+            term_print("log server wiped. your traces across the network are gone. TRACE -30%");
         } else {
             set(game.cur + ".logs_cleared", 1);
             call("add_trace", -15);

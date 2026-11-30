@@ -2,12 +2,15 @@
 //   - Enter: 入力行をスクリプトの on command(line) に渡す
 //   - crack 中（game.busy = 1）に押された Enter は、終わってから実行する（先打ち）
 //   - クリア / ゲームオーバー後の Enter: スクリプトを読み直して最初から
+//   - Tab: 打っている語を補完する。候補が 1 つならそれで埋め、複数なら共通部分まで埋めて
+//     プロンプトの下に候補を並べる。続けて Tab を押すと候補を順に選ぶ（completion.dorothy）
 import "string.h";
 import "font.dorothy";
 import "input.dorothy";
 import "strings.dorothy";
 import "mck_funcs.dorothy";
 import "game_view.dorothy";
+import "completion.dorothy";
 
 // 色（緑 = システムの文字、水色 = プレイヤーが打った文字、黄色 = チュートリアルの案内）
 func term_green_r() -> int { return 130; }
@@ -38,6 +41,12 @@ class TerminalComponent : Component {
     var inputState: InputState?;
     var pendingEnter: int;
 
+    // Tab 補完
+    var completer: TabCompleter;
+    var compList: Array<string>;   // 候補（2 つ以上のときだけ表示する）
+    var compBase: string;          // 候補で置き換える語より前の部分
+    var compIndex: int;            // 続けて Tab を押したときに選んでいる候補（-1 = まだ）
+
     constructor(font: BitmapFont, view: GameView, x: int, y: int, maxLines: int, maxInput: int) {
         this.entity = null;
         this.next = null;
@@ -54,6 +63,10 @@ class TerminalComponent : Component {
         this.input = "";
         this.inputState = null;
         this.pendingEnter = 0;
+        this.completer = TabCompleter(view);
+        this.compList = [];
+        this.compBase = "";
+        this.compIndex = 0 - 1;
     }
 
     override func getName() -> string {
@@ -110,7 +123,60 @@ class TerminalComponent : Component {
 
     // ---- 入力 ----
 
+    func clearCompletion() {
+        if (this.compList.length > 0) {
+            this.compList = [];
+        }
+        this.compIndex = 0 - 1;
+    }
+
+    func setInput(s: string) {
+        var v: string = s;
+        if (strlen(v) > this.maxInput) {
+            v = str_sub(v, 0, this.maxInput);
+        }
+        this.input = v;
+    }
+
+    func complete() {
+        // 候補が並んでいるときは、Tab のたびに次の候補にする
+        let shown: int = this.compList.length;
+        if (shown > 1) {
+            this.compIndex = (this.compIndex + 1) % shown;
+            this.setInput(cat2(this.compBase, this.compList[this.compIndex]));
+            return 0;
+        }
+        let n: int = this.completer.candidates(this.input);
+        let cands: Array<string> = this.completer.results;
+        let base: string = str_sub(this.input, 0, this.completer.wordStart);
+        if (n == 0) {
+            this.clearCompletion();
+            return 0;
+        }
+        if (n == 1) {
+            let one: string = cands[0];
+            var full: string = cat2(base, one);
+            if (this.completer.addSpace == 1) {
+                full = cat2(full, " ");
+            }
+            this.setInput(full);
+            this.clearCompletion();
+            return 0;
+        }
+        let prefix: string = common_prefix(cands);
+        this.setInput(cat2(base, prefix));
+        this.compList = cands;
+        this.compBase = base;
+        this.compIndex = 0 - 1;
+    }
+
     func editLine(st: InputState) {
+        // Tab 以外の入力があったら候補をしまう
+        var other: int = st.backspace + st.enter;
+        if (strlen(st.typed) > 0) { other = other + 1; }
+        if (other > 0) { this.clearCompletion(); }
+        if (st.tab > 0) { this.complete(); }
+
         var b: int = st.backspace;
         while (b > 0) {
             let n: int = strlen(this.input);
@@ -216,8 +282,16 @@ class TerminalComponent : Component {
         let playing: int = this.view.isPlaying();
 
         // プロンプト（または進捗）の行も 1 行使うので、表示できるログは maxLines - 1 行
+        // （補完の候補を並べているときはもう 1 行）
         var visible: int = this.maxLines;
         if (playing == 1) { visible = visible - 1; }
+        var showComp: int = 0;
+        if (playing == 1) {
+            if (this.view.busy == 0) {
+                if (this.compList.length > 1) { showComp = 1; }
+            }
+        }
+        if (showComp == 1) { visible = visible - 1; }
         var first: int = total - visible;
         if (first < 0) { first = 0; }
 
@@ -250,6 +324,37 @@ class TerminalComponent : Component {
         if ((this.frame / 30) % 2 == 0) {
             let cx: int = ix + this.font.textWidth(this.input);
             glinda_draw_rect(ren, cx, py, this.font.advance() - 1, 7 * this.font.scale, term_green_r(), term_green_g(), term_green_b(), 255);
+        }
+
+        if (showComp == 1) {
+            this.drawCandidates(ren, py + lh);
+        }
+    }
+
+    // 補完の候補を 1 行に並べる（選んでいるものは黄色、入りきらなければ "..."）
+    func drawCandidates(ren: pointer, cy: int) {
+        let adv: int = this.font.advance();
+        let right: int = this.x + ((this.maxInput + 30) * adv);
+        var cx: int = this.x + (2 * adv);
+        var k: int = 0;
+        var full: int = 0;
+        while (k < this.compList.length) {
+            if (full == 0) {
+                let item: string = this.compList[k];
+                let w: int = this.font.textWidth(item);
+                if ((cx + w) + (4 * adv) > right) {
+                    this.font.drawText(ren, "...", cx, cy, 60, 80, 170);
+                    full = 1;
+                } else {
+                    if (k == this.compIndex) {
+                        this.font.drawText(ren, item, cx, cy, term_note_r(), term_note_g(), term_note_b());
+                    } else {
+                        this.font.drawText(ren, item, cx, cy, 110, 140, 200);
+                    }
+                    cx = (cx + w) + (2 * adv);
+                }
+            }
+            k = k + 1;
         }
     }
 }

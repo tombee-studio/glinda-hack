@@ -36,6 +36,16 @@ make run DOROTHY_DIR=/path/to/dorothy
 **ESC** で画面下（ネットワーク図の場所）にメールのタブが開き、もう一度 ESC で閉じる。左に一覧、右に選んでいるメール。背景は半透明で、後ろのネットワーク図が透けて見える（不透明度は `src/mail_panel.dorothy` の `mail_panel_alpha()`）。開いたときは一番新しい未読を表示し、開いている間は ↑ / ↓ で前のメールを選べる。表示したメールは既読になる。
 開いたままでもコマンドは打てる。ステージが変わる / やり直すと閉じる。
 
+パネルには **MAIL**・**DEVICE**・**MEMO** の 3 つのタブがあり、開いている間に **SHIFT + ← / →** で切り替える（↑ / ↓ で一覧から選ぶ。新しいものが上）。
+
+- MAIL: ボスからのメール
+- DEVICE: ハッキングを完了したマシン。名前・IP・種類・Lv・ポートと、ログインしたことのあるアカウントを `login <user>@<ip> <password>` の形で出す
+- MEMO: `cat` で読んだファイル。どのマシンのファイルかと中身をいつでも読み返せる
+
+DEVICE とメモはステージをやり直すと消える。
+
+コマンドを打っている途中で **Tab** を押すと補完する。候補が 1 つならそれで埋め、複数なら共通部分まで埋めてプロンプトの下に候補を並べる（続けて Tab で順に選ぶ）。補完できるのは、1 語目のコマンド名、`probe` / `crack` の IP（見つけたマシン）、`crack <ip>` のポート、`login` のアカウント（ログインしたことがある / crack で見つけた `user@ip`。`@` まで打てば IP）、`cat` のファイル名、`rm logs`。
+
 最初はチュートリアル（TRAINING）。ボスのメールが 1 通ずつ届き、その指示どおりに操作すると次のメールが届く（全 12 通。件名にもやることが書いてある。`skip` で飛ばしてステージ 1 へ）。
 練習用のネットワーク（自分の PC・ルータ・ターゲット）でひととおりの操作を覚え、クリア後に Enter でステージ 1 が始まる。
 
@@ -59,7 +69,8 @@ make run DOROTHY_DIR=/path/to/dorothy
 | `rm logs` | 現在地に残った自分の痕跡を消す（自分の端末以外、各マシン 1 回） | -15% |
 | `status` | 現在地のハッキング完了条件（`[x]` / `[ ]`）とステージの目的 | 0 |
 | `skip` | チュートリアルのみ。チュートリアルを飛ばす | 0 |
-| （ESC） | ボスからのメールを開く / 閉じる（↑ / ↓ で選ぶ） | 0 |
+| （ESC） | MAIL / DEVICE / MEMO のパネルを開く / 閉じる（SHIFT + ← / → でタブ、↑ / ↓ で選ぶ） | 0 |
+| （Tab） | 打っている語を補完する | 0 |
 | `echo <text>` / `help` / `clear` | 出力 / 一覧 / 画面を消す | 0 |
 
 マシンには複数のユーザーがいることがある。`crack` で見つかるのはそのうち 1 つだけで、ほかのアカウントはファイルの手がかりなどから推測する。プロンプトは `<ユーザー>@<IP>` で、`logout` すると 1 つ前のマシンとユーザーに戻る。
@@ -104,7 +115,7 @@ LAB-GW の root パスワード `kagerou-lab-91` は notice.txt の規則と sta
 ## 開発用
 
 - `make shot` — 120 フレーム目の画面を `build/screenshot.bmp` に保存して終了
-- `make shot FRAME=300 TYPE="echo 'Hello, World!';"` — キーボードの代わりに TYPE を 1 文字ずつ入力（`;` は Enter、`#` は Backspace、`~` は ESC、`^` / `_` は ↑ / ↓）。入力は SDL のイベントとして積むので、本物のキー入力と同じ経路を通る
+- `make shot FRAME=300 TYPE="echo 'Hello, World!';"` — キーボードの代わりに TYPE を 1 文字ずつ入力（`;` は Enter、`#` は Backspace、`~` は ESC、`^` / `_` は ↑ / ↓、`<` / `>` は SHIFT + ← / →、`$` は Tab）。入力は SDL のイベントとして積むので、本物のキー入力と同じ経路を通る
 - `GH_NOCRT=1 make run` — ブラウン管風の効果を切る
 - `make check` — 下の「右結合」に引っかかる式がないか調べる（何も出なければ OK）
 - `GH_STAGE=1 make run` — 始めるステージを番号で選ぶ（`data/game.json` の `stages` の順。0 = チュートリアル）
@@ -132,7 +143,8 @@ src/game_view.dorothy   スクリプトの game.* とマシンの状態、ステ
 src/terminal.dorothy    端末の表示と行編集（Enter でスクリプトの on command(line) へ渡す）
 src/network_view.dorothy ネットワーク図（LAN の枠・ルータ・マシン・線）
 src/hud.dorothy         追跡ゲージと未読メールの封筒、クリア / ゲームオーバーの表示
-src/mail_panel.dorothy  ボスからのメール（ESC でネットワーク図の場所に半透明のタブで出す / しまう）
+src/mail_panel.dorothy  パネル（ESC でネットワーク図の場所に半透明で出す / しまう。MAIL / DEVICE / MEMO タブ）
+src/completion.dorothy  Tab での入力の補完（候補をゲームの状態から作る）
 src/app.dorothy         TerminalApp（GlindaApp を継承してメインループを差し替え、キー入力を渡す）
 src/input.dorothy       InputState（1 フレーム分の入力文字・Enter・Backspace）
 src/crt.dorothy         ブラウン管風の後処理（SDL_RenderGeometry で歪ませる）
@@ -212,7 +224,7 @@ JSON の読み込みと条件の判定は `src/stage_data.dorothy`。書き間�
 - スクリプト → ホスト: `term_print(text)` / `term_note(text)`（黄色）/ `term_clear()` で端末に出力。表示に使う値は `game.*` 変数（`state` / `prompt` / `trace` / `busy` / `job_label` / `job_progress` / `cur`）と各マシンの `ip` / `discovered` / `owned` をホストが毎フレーム読む。`game.state = "next"` で次のステージへ（`skip`）
 - ステージの JSON はスクリプトから `data(path)` / `data_count(path)` で読み、条件は `check(path, machine)`、`status` の一覧は `report(path, machine)` で得る（パスは `"machines.m3.hack"` のようにドット区切り。配列は番号か要素の `id` で引く）
 - 毎回のコマンドの後（と crack の完了時）に `on after_action` が、各マシンのハッキング完了条件 → 届くメール（`on check_mail`）→ ステージのクリア条件の順に調べる
-- メールの状態はスクリプトの `game.inbox`（届いた id）/ `game.mail_read` / `game.unread` にある。ESC で開くパネル（`src/mail_panel.dorothy`）はそれを読んで表示し、表示したメールを `on mail_opened(id)` で既読にする
+- メールの状態はスクリプトの `game.inbox`（届いた id）/ `game.mail_read` / `game.unread` に、メモは `game.memos`（`"m3:routes.txt,..."`、cat で読んだ順）、ハッキングを完了したマシンは `game.hacked`（完了した順）、補完に使うコマンド名は `game.commands` にある。ESC で開くパネル（`src/mail_panel.dorothy`）はそれを読んで表示し（メモの中身はステージの JSON から引く）、表示したメールを `on mail_opened(id)` で既読にする
 - Munchkin に無いものはホスト関数で補っている: 名前を組み立てた参照（`get("m" + i + ".ip")` / `set`）、サブルーチン（`call("find_ip", ip)` で `on find_ip(ip)` を実行し、結果は `game.found` などで返す）、文字列操作（`word` / `rest` / `unquote` / `pad` / `len` / `list_*`）
 
 ## Munchkin で気をつけること
@@ -226,8 +238,12 @@ JSON の読み込みと条件の判定は `src/stage_data.dorothy`。書き間�
 
 ## Dorothy で気をつけること
 
+- **ループの中で変数を宣言しない（ずっと回るループでは特に）。** dist/dorothy はループの中の `var` / `let` を回るたびにスタックに確保し、関数を抜けるまで返さない（最適化なしの `alloca`）。メインループ（`TerminalApp.run`）でイベントごとに変数を宣言していたため、マウスを動かすとスタックが伸び続け、数分で AppKit の中で落ちていた（`os_unfair_lock is corrupt`）。ずっと回る関数では、変数をループの前で 1 回だけ宣言して使い回す（dorothy#118）
+
 - 二項演算子が右から結合される。`2 * 3 / 4` は `2 * (3 / 4)` = 0、`10 - 3 - 2` は `10 - (3 - 2)` = 9 になる。同じ優先順位の演算子を 2 つ以上並べるときは必ず括弧を付ける（`make check` で検出できる）
 - 関数呼び出しの結果同士を直接 `+` でつなぐと文字列が壊れる（`f() + g()`）。一度変数に受けてから連結する
 - 文字列は解放されないので、毎フレーム新しい文字列を作らない（部分描画は `drawTextRange` を使う）
 - `4278190080` のような int の範囲を超える整数リテラルはコンパイルエラーになる（掛け算で作る）
+- メソッドの戻り値を `-> Array<...>` にできない（構文エラー。dorothy#116）。クラスの外の関数ならできる。メソッドから返したいときはフィールドに入れる（`TabCompleter.results`）
+- 変数の配列の要素の型が、別の関数の同じ名前の変数から読まれることがある。`lib/munchkin.dorothy` に `var p: Array<double>` があるため、別の関数で文字列の引数を `p` と名付けて `p[i]` と読むと double の配列として読まれた。1 文字の名前は避ける（dorothy#117）
 - クラスの外の関数で `-> double` / `-> float` を返すと、小数部が捨てられる（i64 として返る。dorothy#115）。メソッドは問題ない。小数を返したいときはメソッドにするか、`read_window_scale_pct` のように整数（百分率など）で返す

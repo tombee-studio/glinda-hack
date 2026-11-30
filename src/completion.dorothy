@@ -1,0 +1,211 @@
+// Tab での入力の補完。いま打っている語（最後の空白より後ろ）の候補を、ゲームの状態から作る
+//
+//   1 語目              コマンド名（スクリプトの game.commands）
+//   probe / crack <ip>  見つけたマシンの IP（今いるマシン以外）
+//   crack <ip> <port>   そのマシンのポート番号
+//   login <user>@<ip>   知っているアカウント（ログインしたことがある / crack で見つけた）
+//                       "@" まで打ってあれば、その後ろに見つけたマシンの IP
+//   cat <file>          今いるマシンのファイル
+//   rm logs             logs
+//
+// Tab を押したときだけ呼ぶ（候補の文字列を作るので毎フレームは呼ばない）。
+import "strings.dorothy";
+import "mck_funcs.dorothy";
+import "game_view.dorothy";
+
+func has_prefix(text: string, pfx: string) -> int {
+    // 引数の名前を p にすると、別の場所の p（Array<double>）の型で添字が読まれてしまう（dist/dorothy、dorothy#117）
+    let pn: int = strlen(pfx);
+    if (strlen(text) < pn) { return 0; }
+    var i: int = 0;
+    while (i < pn) {
+        var ca: int = text[i];
+        var cb: int = pfx[i];
+        if (ca != cb) { return 0; }
+        i = i + 1;
+    }
+    return 1;
+}
+
+// 候補どうしで共通する先頭の部分
+func common_prefix(items: Array<string>) -> string {
+    if (items.length == 0) { return ""; }
+    let first: string = items[0];
+    var len: int = strlen(first);
+    var k: int = 1;
+    while (k < items.length) {
+        let s: string = items[k];
+        let sn: int = strlen(s);
+        if (sn < len) { len = sn; }
+        var i: int = 0;
+        var same: int = 1;
+        while (i < len) {
+            if (same == 1) {
+                var a: int = first[i];
+                var b: int = s[i];
+                if (a != b) {
+                    len = i;
+                    same = 0;
+                }
+            }
+            i = i + 1;
+        }
+        k = k + 1;
+    }
+    let pre: string = str_sub(first, 0, len);
+    return pre;
+}
+
+class TabCompleter {
+    var gv: GameView;
+
+    // 直近の結果（candidates() が埋める）
+    var wordStart: int;     // いま打っている語の開始位置
+    var addSpace: int;      // 1 つに決まったとき後ろに空白を足すか
+    var results: Array<string>;   // 候補
+
+    constructor(gv: GameView) {
+        this.gv = gv;
+        this.wordStart = 0;
+        this.addSpace = 1;
+        this.results = [];
+    }
+
+    func pushIfMatch(out: Array<string>, item: string, word: string) {
+        if (strlen(item) == 0) { return 0; }
+        if (has_prefix(item, word) == 0) { return 0; }
+        var k: int = 0;
+        while (k < out.length) {
+            if (out[k] == item) { return 0; }
+            k = k + 1;
+        }
+        out.push(item);
+    }
+
+    func pushCsv(out: Array<string>, csv: string, word: string) {
+        let n: int = list_size(csv);
+        var i: int = 0;
+        while (i < n) {
+            this.pushIfMatch(out, list_item_at(csv, i), word);
+            i = i + 1;
+        }
+    }
+
+    // ip のマシンの番号（無ければ -1）
+    func machineByIp(ip: string) -> int {
+        let gv: GameView = this.gv;
+        var i: int = 0;
+        while (i < gv.machineCount) {
+            if (gv.ips[i] == ip) { return i; }
+            i = i + 1;
+        }
+        return 0 - 1;
+    }
+
+    // 見つけたマシンの IP（今いるマシン以外）
+    func pushIps(out: Array<string>, prefix: string, word: string) {
+        let gv: GameView = this.gv;
+        var i: int = 0;
+        while (i < gv.machineCount) {
+            if (gv.discovered[i] == 1) {
+                if (gv.ids[i] != gv.cur) {
+                    let item: string = cat2(prefix, gv.ips[i]);
+                    this.pushIfMatch(out, item, word);
+                }
+            }
+            i = i + 1;
+        }
+    }
+
+    // 知っているアカウント user@ip（ログインしたことがある / crack で見つけた）
+    func pushAccounts(out: Array<string>, word: string) {
+        let gv: GameView = this.gv;
+        var i: int = 0;
+        while (i < gv.machineCount) {
+            if (gv.discovered[i] == 1) {
+                let id: string = gv.ids[i];
+                let ip: string = gv.ips[i];
+                let users: string = gv.readStr(id, "access_users");
+                let n: int = list_size(users);
+                var k: int = 0;
+                while (k < n) {
+                    let u: string = list_item_at(users, k);
+                    this.pushIfMatch(out, cat3(u, "@", ip), word);
+                    k = k + 1;
+                }
+                if (gv.readInt(id, "cracked") == 1) {
+                    let cu: string = gv.readStr(id, "crack_user");
+                    if (strlen(cu) > 0) {
+                        this.pushIfMatch(out, cat3(cu, "@", ip), word);
+                    }
+                }
+            }
+            i = i + 1;
+        }
+    }
+
+    // line の最後の語を置き換える候補を results に入れ、その数を返す
+    // （dist/dorothy ではメソッドの戻り値を Array にできないのでフィールドで返す。dorothy#116）
+    func candidates(line: string) -> int {
+        let gv: GameView = this.gv;
+        this.results = [];
+        var out: Array<string> = this.results;
+        let n: int = strlen(line);
+
+        // いま打っている語の開始位置と、それが何番目の語か
+        var ws: int = 0;
+        var i: int = 0;
+        while (i < n) {
+            var c: int = line[i];
+            if (c == 32) { ws = i + 1; }
+            i = i + 1;
+        }
+        this.wordStart = ws;
+        this.addSpace = 1;
+        let word: string = str_sub(line, ws, n - ws);
+        var pos: int = 0;
+        var going: int = 1;
+        while (going == 1) {
+            let st: int = word_start(line, pos);
+            going = 0;
+            if (st >= 0) {
+                if (st < ws) {
+                    pos = pos + 1;
+                    going = 1;
+                }
+            }
+        }
+
+        if (pos == 0) {
+            this.pushCsv(out, gv.readStr("game", "commands"), word);
+            return out.length;
+        }
+        let cmd: string = word_at(line, 0);
+        if (pos == 1) {
+            if (cmd == "probe") { this.pushIps(out, "", word); }
+            if (cmd == "crack") { this.pushIps(out, "", word); }
+            if (cmd == "cat") { this.pushCsv(out, gv.readStr(gv.cur, "files"), word); }
+            if (cmd == "rm") { this.pushIfMatch(out, "logs", word); }
+            if (cmd == "login") {
+                let at: int = str_index_of_char(word, 64);
+                if (at >= 0) {
+                    // "user@" まで打ってある: その後ろに IP
+                    let head: string = str_sub(word, 0, at + 1);
+                    this.pushIps(out, head, word);
+                } else {
+                    this.pushAccounts(out, word);
+                }
+            }
+            return out.length;
+        }
+        if (pos == 2) {
+            if (cmd == "crack") {
+                let mi: int = this.machineByIp(word_at(line, 1));
+                if (mi >= 0) {
+                    this.pushCsv(out, gv.readStr(gv.ids[mi], "portnums"), word);
+                }
+            }
+        }
+        return out.length;
+    }
+}

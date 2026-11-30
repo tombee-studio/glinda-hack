@@ -8,6 +8,9 @@ class InputState {
     var up: int;            // ↑ が押された回数
     var down: int;          // ↓ が押された回数
     var escape: int;        // ESC が押された回数
+    var tabLeft: int;       // SHIFT + ← が押された回数
+    var tab: int;           // Tab が押された回数（入力の補完）
+    var tabRight: int;      // SHIFT + → が押された回数
 
     constructor() {
         this.typed = "";
@@ -16,6 +19,9 @@ class InputState {
         this.up = 0;
         this.down = 0;
         this.escape = 0;
+        this.tabLeft = 0;
+        this.tabRight = 0;
+        this.tab = 0;
     }
 
     func clear() {
@@ -25,6 +31,9 @@ class InputState {
         this.up = 0;
         this.down = 0;
         this.escape = 0;
+        this.tabLeft = 0;
+        this.tabRight = 0;
+        this.tab = 0;
     }
 
     func addText(t: string) {

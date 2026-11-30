@@ -1,7 +1,9 @@
-// ボスからのメール。ESC で画面下（ネットワーク図の場所）にタブ付きのパネルを出す / しまう
-//   左に一覧、右に選んでいるメール。背景は半透明で、後ろのネットワーク図が透けて見える
-//   - 開いたときは一番新しい未読（無ければ一番新しいメール）を選ぶ
-//   - 開いている間は ↑ / ↓ で選ぶ。表示したメールは既読になる（スクリプトの on mail_opened(id)）
+// メール・デバイス・メモのパネル。ESC で画面下（ネットワーク図の場所）に出す / しまう
+//   タブは MAIL（ボスからのメール）、DEVICE（ハッキングを完了したマシンとログイン情報）、
+//   MEMO（cat で読んだファイル）。SHIFT + ← / → で切り替える
+//   左に一覧（新しいものが上）、右に選んでいるもの。背景は半透明で、後ろのネットワーク図が透けて見える
+//   - ↑ / ↓ で一覧から選ぶ。表示したメールは既読になる（スクリプトの on mail_opened(id)）
+//   - MAIL タブを開いたときは一番新しい未読（無ければ一番新しいメール）を選ぶ
 //   - 開いていてもコマンドは打てる。ステージが変わったら閉じる
 import "font.dorothy";
 import "input.dorothy";
@@ -10,6 +12,11 @@ import "game_view.dorothy";
 
 // 背景の不透明度（0〜255）。後ろのネットワーク図が透けて見えるくらい
 func mail_panel_alpha() -> int { return 200; }
+
+func panel_tab_mail() -> int { return 0; }
+func panel_tab_device() -> int { return 1; }
+func panel_tab_memo() -> int { return 2; }
+func panel_tab_count() -> int { return 3; }
 
 class MailPanelComponent : Component {
     var game: GameView;
@@ -23,13 +30,19 @@ class MailPanelComponent : Component {
 
     var open: int;
     var loadsSeen: int;     // ステージを読んだ回数（変わったら閉じる）
-    var countSeen: int;     // 前のフレームのメールの数（増えても選んでいるメールを変えない）
-    var sel: int;           // 選んでいるメール（0 = 一番新しい）
+    var tab: int;           // 0 = MAIL、1 = DEVICE、2 = MEMO
+    // 選んでいるもの。届いた / 読んだ順の番号で持つので、新しいものが増えても選択は動かない
+    var mailSel: int;
+    var deviceSel: int;
+    var memoSel: int;
 
-    // 表示中のメール（選択が変わったときだけ作る）
-    var shownId: string;
-    var shownFrom: string;
-    var shownSubject: string;
+    // 表示中のもの（選択が変わったときだけ作る）
+    var shownTab: int;
+    var shownIdx: int;
+    var shownLoads: int;
+    var shownUsers: string;
+    var head1: string;      // MAIL: 差出人 / DEVICE: マシン名 / MEMO: ファイル名
+    var head2: string;      // MAIL: 件名   / DEVICE: IP と種類 / MEMO: どのマシンのファイルか
     var bodyLines: Array<string>;
 
     constructor(game: GameView, data: StageData, font: BitmapFont, x: int, y: int, w: int, h: int) {
@@ -45,11 +58,16 @@ class MailPanelComponent : Component {
         this.h = h;
         this.open = 0;
         this.loadsSeen = 0;
-        this.countSeen = 0;
-        this.sel = 0;
-        this.shownId = "";
-        this.shownFrom = "";
-        this.shownSubject = "";
+        this.tab = 0;
+        this.mailSel = 0 - 1;
+        this.deviceSel = 0 - 1;
+        this.memoSel = 0 - 1;
+        this.shownTab = 0 - 1;
+        this.shownIdx = 0 - 1;
+        this.shownLoads = 0 - 1;
+        this.shownUsers = "";
+        this.head1 = "";
+        this.head2 = "";
         this.bodyLines = [];
     }
 
@@ -72,37 +90,47 @@ class MailPanelComponent : Component {
         return inner / this.font.advance();
     }
 
-    func count() -> int {
+    func countOf(t: int) -> int {
+        if (t == panel_tab_memo()) { return this.game.memoFiles.length; }
+        if (t == panel_tab_device()) { return this.game.hackedIds.length; }
         return this.game.mailIds.length;
     }
 
-    // 表示順 k（0 = 一番新しい）のメールの番号
-    func mailIndex(k: int) -> int {
-        return (this.count() - 1) - k;
+    func selOf(t: int) -> int {
+        if (t == panel_tab_memo()) { return this.memoSel; }
+        if (t == panel_tab_device()) { return this.deviceSel; }
+        return this.mailSel;
     }
 
-    func pickDefault() {
-        let n: int = this.count();
-        this.sel = 0;
-        var k: int = n - 1;
-        while (k >= 0) {
-            let i: int = this.mailIndex(k);
-            if (this.game.mailRead[i] == 0) { this.sel = k; }
-            k = k - 1;
+    func setSel(t: int, v: int) {
+        if (t == panel_tab_memo()) {
+            this.memoSel = v;
+        } else if (t == panel_tab_device()) {
+            this.deviceSel = v;
+        } else {
+            this.mailSel = v;
         }
     }
 
-    // 本文を折り返して bodyLines に入れる（選択が変わったときだけ）
-    func loadMail(id: string) {
-        this.shownId = id;
-        this.shownFrom = "";
-        this.shownSubject = "";
+    // 一番新しい未読（無ければ一番新しいメール）
+    func defaultMail() -> int {
+        let n: int = this.count0();
+        var pick: int = n - 1;
+        var i: int = 0;
+        while (i < n) {
+            if (this.game.mailRead[i] == 0) { pick = i; }
+            i = i + 1;
+        }
+        return pick;
+    }
+
+    func count0() -> int {
+        return this.game.mailIds.length;
+    }
+
+    // text を折り返して bodyLines に入れる
+    func setBody(text: string) {
         this.bodyLines = [];
-        let m: JsonValue? = this.data.mailById(id);
-        if (m == null) { return 0; }
-        this.shownFrom = jstr(m, "from", "");
-        this.shownSubject = jstr(m, "subject", "");
-        let text: string = jstr(m, "text", "");
         let maxc: int = this.maxChars();
         let n: int = strlen(text);
         var start: int = 0;
@@ -149,15 +177,93 @@ class MailPanelComponent : Component {
         }
     }
 
+    func loadMail(i: int) {
+        this.head1 = "";
+        this.head2 = "";
+        let id: string = this.game.mailIds[i];
+        let m: JsonValue? = this.data.mailById(id);
+        if (m == null) {
+            this.setBody("");
+            return 0;
+        }
+        this.head1 = cat2("From: ", jstr(m, "from", ""));
+        this.head2 = jstr(m, "subject", "");
+        this.setBody(jstr(m, "text", ""));
+    }
+
+    func loadMemo(i: int) {
+        let mid: string = this.game.memoMachines[i];
+        let fname: string = this.game.memoFiles[i];
+        this.head1 = cat2("File: ", fname);
+        var where: string = "";
+        let m: JsonValue? = this.data.machineById(mid);
+        if (m != null) {
+            let nm: string = jstr(m, "name", mid);
+            let ip: string = jstr(m, "ip", "");
+            where = cat4("on ", nm, "  ", ip);
+        }
+        this.head2 = where;
+        let f: JsonValue? = this.data.fileOf(mid, fname);
+        if (f == null) {
+            this.setBody("");
+            return 0;
+        }
+        this.setBody(jstr(f, "text", ""));
+    }
+
+    // マシンの名前・IP・種類・ポートと、ログインしたことのあるアカウント（そのまま打てる login の形）
+    func loadDevice(i: int) {
+        let id: string = this.game.hackedIds[i];
+        let gv: GameView = this.game;
+        this.head1 = gv.readStr(id, "name");
+        let ip: string = gv.readStr(id, "ip");
+        var kind: string = "pc";
+        let m: JsonValue? = this.data.machineById(id);
+        if (m != null) { kind = jstr(m, "kind", "pc"); }
+        let lv: string = int_to_str(gv.readInt(id, "level"));
+        this.head2 = cat4(ip, "   ", kind, cat2("  Lv", lv));
+
+        var text: string = "";
+        let ports: string = gv.readStr(id, "ports");
+        if (strlen(ports) > 0) {
+            text = cat2("ports: ", ports);
+        } else {
+            text = "ports: (none)";
+        }
+        text = cat2(text, "\naccounts:");
+        let users: string = gv.readStr(id, "access_users");
+        let n: int = list_size(users);
+        var k: int = 0;
+        while (k < n) {
+            let u: string = list_item_at(users, k);
+            let pass: string = gv.readStr(id, cat2("pass_", u));
+            let dest: string = cat3(u, "@", ip);
+            var line: string = cat2("  login ", dest);
+            if (strlen(pass) > 0) {
+                line = cat3(line, " ", pass);
+            }
+            text = cat3(text, "\n", line);
+            k = k + 1;
+        }
+        if (n == 0) {
+            text = cat2(text, "\n  (none)");
+        }
+        this.setBody(text);
+    }
+
     override func update() {
         var st: InputState? = this.inputState;
         if (st == null) { return 0; }
         let wasOpen: int = this.open;
 
-        // ステージが読み直されたら閉じる（チュートリアル → ステージ 1、やり直し）
+        // ステージが読み直されたら閉じて、選択も忘れる（チュートリアル → ステージ 1、やり直し）
         if (this.game.loads != this.loadsSeen) {
             this.open = 0;
             this.loadsSeen = this.game.loads;
+            this.mailSel = 0 - 1;
+            this.deviceSel = 0 - 1;
+            this.memoSel = 0 - 1;
+            this.tab = panel_tab_mail();
         }
         // ESC で開け閉め（押した回数が奇数のときだけ切り替わる）
         if ((st.escape % 2) == 1) {
@@ -171,32 +277,58 @@ class MailPanelComponent : Component {
         }
         if (this.open == 0) { return 0; }
 
-        let n: int = this.count();
-        if (n == 0) { return 0; }
+        // 開いたとき: メールは一番新しい未読、デバイスとメモは一番新しいもの
         if (wasOpen == 0) {
-            this.pickDefault();
-        } else if (n != this.countSeen) {
-            // 開いている間に新しいメールが届いたら、同じメールを選んだままにする
-            var k: int = 0;
-            while (k < n) {
-                let ki: int = this.mailIndex(k);
-                if (this.game.mailIds[ki] == this.shownId) { this.sel = k; }
-                k = k + 1;
+            this.mailSel = this.defaultMail();
+            this.deviceSel = this.countOf(panel_tab_device()) - 1;
+            this.memoSel = this.countOf(panel_tab_memo()) - 1;
+        }
+
+        // SHIFT + ← / → でタブを切り替える
+        let tc: int = panel_tab_count();
+        var move: int = st.tabRight - st.tabLeft;
+        while (move < 0) { move = move + tc; }
+        this.tab = (this.tab + move) % tc;
+
+        let t: int = this.tab;
+        let n: int = this.countOf(t);
+        if (n == 0) { return 0; }
+        // ↑ = 新しい方（一覧の上）、↓ = 古い方
+        var sel: int = this.selOf(t);
+        if (sel < 0) { sel = n - 1; }
+        sel = (sel + st.up) - st.down;
+        if (sel < 0) { sel = 0; }
+        if (sel >= n) { sel = n - 1; }
+        this.setSel(t, sel);
+
+        var changed: int = 0;
+        if (t == panel_tab_device()) {
+            // 完了したあとで別のユーザーでログインしたら、アカウントの一覧を作り直す
+            let au: string = this.game.readStr(this.game.hackedIds[sel], "access_users");
+            if (au != this.shownUsers) {
+                this.shownUsers = au;
+                changed = 1;
             }
         }
-        this.countSeen = n;
-        if (st.up > 0) { this.sel = this.sel - st.up; }
-        if (st.down > 0) { this.sel = this.sel + st.down; }
-        if (this.sel < 0) { this.sel = 0; }
-        if (this.sel >= n) { this.sel = n - 1; }
-
-        let i: int = this.mailIndex(this.sel);
-        let id: string = this.game.mailIds[i];
-        if (id != this.shownId) {
-            this.loadMail(id);
+        if (t != this.shownTab) { changed = 1; }
+        if (sel != this.shownIdx) { changed = 1; }
+        if (this.game.loads != this.shownLoads) { changed = 1; }
+        if (changed == 1) {
+            this.shownTab = t;
+            this.shownIdx = sel;
+            this.shownLoads = this.game.loads;
+            if (t == panel_tab_memo()) {
+                this.loadMemo(sel);
+            } else if (t == panel_tab_device()) {
+                this.loadDevice(sel);
+            } else {
+                this.loadMail(sel);
+            }
         }
-        if (this.game.mailRead[i] == 0) {
-            this.game.openMail(id);
+        if (t == panel_tab_mail()) {
+            if (this.game.mailRead[sel] == 0) {
+                this.game.openMail(this.game.mailIds[sel]);
+            }
         }
     }
 
@@ -209,6 +341,30 @@ class MailPanelComponent : Component {
         glinda_draw_rect(ren, (x + w) - 1, y, 1, h, r, g, b, 255);
     }
 
+    // タブ 1 つ（選んでいるタブは黄色で、本体とつながって見えるように下の線を消す）
+    func drawTab(ren: pointer, tx: int, tw: int, label: string, count: int, active: int, top: int) {
+        let tabH: int = 14;
+        let alpha: int = mail_panel_alpha();
+        var r: int = 60;
+        var g: int = 80;
+        var b: int = 170;
+        if (active == 1) {
+            r = 230;
+            g = 200;
+            b = 50;
+        }
+        glinda_draw_rect(ren, tx, this.y, tw, tabH, 6, 10, 50, alpha);
+        this.frame(ren, tx, this.y, tw, tabH + 1, r, g, b);
+        this.font.drawText(ren, label, tx + 8, this.y + 4, r, g, b);
+        if (count > 0) {
+            let cx: int = (tx + 8) + ((strlen(label) + 1) * this.font.advance());
+            this.font.drawNumber(ren, count, cx, this.y + 4, r, g, b);
+        }
+        if (active == 1) {
+            glinda_draw_rect(ren, tx + 1, top, tw - 2, 1, 6, 10, 50, 255);
+        }
+    }
+
     override func render(ren: pointer) {
         if (this.open == 0) { return 0; }
         let lh: int = this.font.lineHeight();
@@ -218,62 +374,78 @@ class MailPanelComponent : Component {
         let top: int = this.y + tabH;
         let bodyH: int = this.h - tabH;
         let alpha: int = mail_panel_alpha();
+        let t: int = this.tab;
 
-        // タブ（"MAIL" と未読の数）と本体。どちらも半透明
-        let tabW: int = 64;
-        glinda_draw_rect(ren, x, this.y, tabW, tabH, 6, 10, 50, alpha);
+        // 本体（半透明）とタブ。MAIL は未読の数、MEMO はメモの数
         glinda_draw_rect(ren, x, top, this.w, bodyH, 6, 10, 50, alpha);
-        this.frame(ren, x, this.y, tabW, tabH + 1, 230, 200, 50);
         this.frame(ren, x, top, this.w, bodyH, 110, 140, 200);
-        // タブと本体の境目を開ける
-        glinda_draw_rect(ren, x + 1, top, tabW - 2, 1, 6, 10, 50, alpha);
-        this.font.drawText(ren, "MAIL", x + 8, this.y + 4, 230, 200, 50);
-        if (this.game.unread > 0) {
-            this.font.drawNumber(ren, this.game.unread, x + 8 + (5 * adv), this.y + 4, 230, 200, 50);
-        }
+        let tabW: int = 64;
+        let devW: int = 84;
+        var a0: int = 0;
+        var a1: int = 0;
+        var a2: int = 0;
+        if (t == panel_tab_mail()) { a0 = 1; }
+        if (t == panel_tab_device()) { a1 = 1; }
+        if (t == panel_tab_memo()) { a2 = 1; }
+        this.drawTab(ren, x, tabW, "MAIL", this.game.unread, a0, top);
+        this.drawTab(ren, x + tabW + 2, devW, "DEVICE", this.countOf(panel_tab_device()), a1, top);
+        this.drawTab(ren, ((x + tabW) + devW) + 4, tabW, "MEMO", this.countOf(panel_tab_memo()), a2, top);
         // 操作の説明（タブの右）
-        this.font.drawText(ren, "UP/DOWN: choose   ESC: close", x + tabW + 10, this.y + 4, 110, 140, 200);
+        this.font.drawText(ren, "SHIFT+LEFT/RIGHT  UP/DOWN  ESC", (((x + tabW) + devW) + tabW) + 14, this.y + 4, 110, 140, 200);
 
         let px: int = x + 8;
         let py0: int = top + 7;
-        let n: int = this.count();
+        let n: int = this.countOf(t);
         if (n == 0) {
-            this.font.drawText(ren, "no mail", px, py0, 110, 140, 200);
+            if (t == panel_tab_memo()) {
+                this.font.drawText(ren, "no memos yet. files you read with cat are kept here.", px, py0, 110, 140, 200);
+            } else if (t == panel_tab_device()) {
+                this.font.drawText(ren, "no devices yet. machines you fully hack are listed here.", px, py0, 110, 140, 200);
+            } else {
+                this.font.drawText(ren, "no mail", px, py0, 110, 140, 200);
+            }
             return 0;
         }
+        let sel: int = this.selOf(t);
 
-        // 左: 一覧（入るだけ。選んでいる行が見えるようにずらす）
+        // 左: 一覧（新しいものが上。入るだけ表示し、選んでいる行が見えるようにずらす）
         let rows: int = (bodyH - 10) / lh;
+        let selRow: int = (n - 1) - sel;
         var first: int = 0;
-        if (this.sel >= rows) { first = (this.sel - rows) + 1; }
+        if (selRow >= rows) { first = (selRow - rows) + 1; }
         let listChars: int = (this.listW() - 12) / adv;
         var py: int = py0;
         var k: int = first;
         while (k < n) {
             if (k < first + rows) {
-                let i: int = this.mailIndex(k);
-                let id: string = this.game.mailIds[i];
-                let m: JsonValue? = this.data.mailById(id);
+                let i: int = (n - 1) - k;
                 var r: int = 110;
                 var g: int = 140;
                 var b: int = 200;
-                if (k == this.sel) {
+                if (i == sel) {
                     r = 230;
                     g = 200;
                     b = 50;
                     this.font.drawChar(ren, 62, px, py, r, g, b);
                 }
-                if (this.game.mailRead[i] == 0) {
-                    this.font.drawChar(ren, 42, px + adv, py, r, g, b);
-                }
-                if (m != null) {
-                    let subj: JsonValue? = m.get("subject");
-                    if (subj != null) {
-                        var to: int = strlen(subj.str);
-                        if (to > listChars - 3) { to = listChars - 3; }
-                        this.font.drawTextRange(ren, subj.str, 0, to, px + (3 * adv), py, r, g, b);
+                var label: string = "";
+                if (t == panel_tab_memo()) {
+                    label = this.game.memoFiles[i];
+                } else if (t == panel_tab_device()) {
+                    label = this.game.readStr(this.game.hackedIds[i], "name");
+                } else {
+                    if (this.game.mailRead[i] == 0) {
+                        this.font.drawChar(ren, 42, px + adv, py, r, g, b);
+                    }
+                    let m: JsonValue? = this.data.mailById(this.game.mailIds[i]);
+                    if (m != null) {
+                        let subj: JsonValue? = m.get("subject");
+                        if (subj != null) { label = subj.str; }
                     }
                 }
+                var to: int = strlen(label);
+                if (to > listChars - 3) { to = listChars - 3; }
+                this.font.drawTextRange(ren, label, 0, to, px + (3 * adv), py, r, g, b);
                 py = py + lh;
             }
             k = k + 1;
@@ -283,16 +455,17 @@ class MailPanelComponent : Component {
         let sx: int = x + this.listW();
         glinda_draw_rect(ren, sx, top + 5, 1, bodyH - 10, 110, 140, 200, 255);
 
-        // 右: 選んでいるメール
+        // 右: 選んでいるもの
         let bx: int = sx + 10;
         var by: int = py0;
         let maxc: int = this.maxChars();
-        this.font.drawText(ren, "From:", bx, by, 230, 200, 50);
-        this.font.drawText(ren, this.shownFrom, bx + (6 * adv), by, 230, 200, 50);
+        var h1: int = strlen(this.head1);
+        if (h1 > maxc) { h1 = maxc; }
+        this.font.drawTextRange(ren, this.head1, 0, h1, bx, by, 230, 200, 50);
         by = by + lh;
-        var sto: int = strlen(this.shownSubject);
-        if (sto > maxc) { sto = maxc; }
-        this.font.drawTextRange(ren, this.shownSubject, 0, sto, bx, by, 230, 200, 50);
+        var h2: int = strlen(this.head2);
+        if (h2 > maxc) { h2 = maxc; }
+        this.font.drawTextRange(ren, this.head2, 0, h2, bx, by, 230, 200, 50);
         by = by + lh + 3;
 
         let bottom: int = (top + bodyH) - 4;

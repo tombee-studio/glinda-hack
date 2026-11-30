@@ -48,6 +48,11 @@ scenario game {
     var mail_read: string = "";      // ids of the mails already read
     var unread: int = 0;             // number of unread mails (the host shows it)
     var mail_last: string = "";      // id of the newest mail
+    var hacked: string = "";         // machines you fully hacked, in order (the DEVICE tab)
+    // command names for Tab completion in the host (keep in sync with on command)
+    var commands: string = "scan,probe,crack,login,logout,ls,cat,rm,status,whoami,echo,clear,help";
+    var memos: string = "";          // files read with cat, in order ("m0:memo.txt,m3:routes.txt");
+                                     // the host shows them in the MEMO tab of the panel
                                      // (mails are read in the host's panel, toggled with ESC)
 
     // Boot sequence: the stage's "intro" lines
@@ -59,6 +64,9 @@ scenario game {
             @wait w;
             term_print(data("intro." + i + ".text"));
             i += 1;
+        }
+        if (game.tutorial == 1) {
+            game.commands = game.commands + ",skip";
         }
         call("update_prompt", 0);
         game.state = "play";
@@ -145,6 +153,11 @@ scenario game {
                 if (get(id + ".owned") == 0 && get(id + ".discovered") == 1) {
                     if (check("machines." + id + ".hack", id) == 1) {
                         set(id + ".owned", 1);
+                        if (game.hacked == "") {
+                            game.hacked = id;
+                        } else {
+                            game.hacked = game.hacked + "," + id;
+                        }
                         term_print("*** " + get(id + ".name") + " HACKED ***");
                     }
                 }
@@ -263,7 +276,8 @@ scenario game {
             if (game.tutorial == 1) {
                 term_print("  skip                   skip the training");
             }
-            term_print("ESC opens / closes mail from the boss (UP/DOWN to choose).");
+            term_print("ESC opens / closes your mail and memos (files you read).");
+            term_print("  SHIFT+LEFT/RIGHT switches the tab, UP/DOWN chooses.");
             term_print("every scan, probe, crack and failed login raises TRACE.");
         } else if (cmd == "skip" && game.tutorial == 1) {
             term_clear();
@@ -513,6 +527,15 @@ scenario game {
                 term_print("cat: " + fname + ": no such file");
             } else {
                 term_print(get(game.cur + ".file" + idx));
+                var memo: string = game.cur + ":" + fname;
+                if (list_has(game.memos, memo) == 0) {
+                    if (game.memos == "") {
+                        game.memos = memo;
+                        term_note("  (saved to your memos: ESC, then SHIFT+RIGHT)");
+                    } else {
+                        game.memos = game.memos + "," + memo;
+                    }
+                }
                 var read: string = get(game.cur + ".read_files");
                 if (list_has(read, fname) == 0) {
                     if (read == "") {

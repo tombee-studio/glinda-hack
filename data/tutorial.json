@@ -76,7 +76,7 @@
       "after": "ls",
       "when": {"type": "command", "name": "ls"},
       "subject": "Training 8/12: cat note.txt",
-      "text": "Read the note: cat note.txt"
+      "text": "Read the note: cat note.txt\nEvery file you read is kept as a memo. To read it again later, press ESC and switch to the MEMO tab with SHIFT+RIGHT."
     },
     {
       "id": "logs",

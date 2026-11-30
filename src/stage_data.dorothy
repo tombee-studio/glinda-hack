@@ -357,6 +357,40 @@ class StageData {
         return s;
     }
 
+    // "machines" の中から id のマシンを探す（文字列を作らない）
+    func machineById(id: string) -> JsonValue? {
+        let machines: JsonValue? = this.stage.get("machines");
+        if (machines == null) { return null; }
+        var i: int = 0;
+        while (i < machines.items.length) {
+            let m: JsonValue = machines.items[i];
+            let mid: JsonValue? = m.get("id");
+            if (mid != null) {
+                if (mid.str == id) { return m; }
+            }
+            i = i + 1;
+        }
+        return null;
+    }
+
+    // マシン id のファイル name（{"name": ..., "text": ...}）。文字列を作らない
+    func fileOf(id: string, name: string) -> JsonValue? {
+        let m: JsonValue? = this.machineById(id);
+        if (m == null) { return null; }
+        let files: JsonValue? = m.get("files");
+        if (files == null) { return null; }
+        var i: int = 0;
+        while (i < files.items.length) {
+            let f: JsonValue = files.items[i];
+            let fn: JsonValue? = f.get("name");
+            if (fn != null) {
+                if (fn.str == name) { return f; }
+            }
+            i = i + 1;
+        }
+        return null;
+    }
+
     // ---- 条件 ----
 
     func varInt(id: string, key: string) -> int {

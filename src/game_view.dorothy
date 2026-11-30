@@ -26,6 +26,15 @@ class GameView : Component {
     var mailIds: Array<string>;   // 届いた順
     var mailRead: Array<int>;
 
+    // ハッキングを完了したマシン（DEVICE タブ）。game.hacked が変わったときだけ作り直す
+    var hackedSeen: string;
+    var hackedIds: Array<string>;   // 完了した順
+
+    // cat で読んだファイル（メモ）。game.memos（"m3:routes.txt,..."）が変わったときだけ作り直す
+    var memosSeen: string;
+    var memoMachines: Array<string>;  // 読んだ順
+    var memoFiles: Array<string>;
+
     // ステージの固定値
     var clearTitle: string;
 
@@ -69,6 +78,11 @@ class GameView : Component {
         this.readSeen = "";
         this.mailIds = [];
         this.mailRead = [];
+        this.hackedSeen = "";
+        this.hackedIds = [];
+        this.memosSeen = "";
+        this.memoMachines = [];
+        this.memoFiles = [];
         this.clearTitle = "";
         this.machineCount = 0;
         this.ids = [];
@@ -171,11 +185,46 @@ class GameView : Component {
         this.cur = this.readStr("game", "cur");
         this.unread = this.readInt("game", "unread");
         this.refreshMail();
+        this.refreshMemos();
+        this.refreshHacked();
         let t: double = this.readNum("game", "trace");
         var milli: int = t * 1000.0;
         if (milli < 0) { milli = 0; }
         if (milli > 100000) { milli = 100000; }
         this.traceMilli = milli;
+    }
+
+    func refreshHacked() {
+        let hacked: string = this.readStr("game", "hacked");
+        if (hacked == this.hackedSeen) { return 0; }
+        this.hackedSeen = hacked;
+        this.hackedIds = [];
+        let n: int = list_size(hacked);
+        var i: int = 0;
+        while (i < n) {
+            this.hackedIds.push(list_item_at(hacked, i));
+            i = i + 1;
+        }
+    }
+
+    func refreshMemos() {
+        let memos: string = this.readStr("game", "memos");
+        if (memos == this.memosSeen) { return 0; }
+        this.memosSeen = memos;
+        this.memoMachines = [];
+        this.memoFiles = [];
+        let n: int = list_size(memos);
+        var i: int = 0;
+        while (i < n) {
+            let item: string = list_item_at(memos, i);
+            let colon: int = str_index_of_char(item, 58);
+            if (colon > 0) {
+                this.memoMachines.push(str_sub(item, 0, colon));
+                let rest: int = (strlen(item) - colon) - 1;
+                this.memoFiles.push(str_sub(item, colon + 1, rest));
+            }
+            i = i + 1;
+        }
     }
 
     func refreshMail() {

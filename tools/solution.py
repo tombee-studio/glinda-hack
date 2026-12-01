@@ -8,8 +8,9 @@
   GH_STAGE=1 GH_TYPE="$(python3 tools/solution.py)" GH_SCREENSHOT=3240 ./build/glinda-hack
   GH_STAGE=2 GH_TYPE="$(python3 tools/solution.py 2)" GH_SCREENSHOT=<end> ./build/glinda-hack
   GH_STAGE=3 GH_TYPE="$(python3 tools/solution.py 3)" GH_SCREENSHOT=<end> ./build/glinda-hack
+  GH_STAGE=4 GH_TYPE="$(python3 tools/solution.py 4)" GH_SCREENSHOT=<end> ./build/glinda-hack
   （GH_STAGE=<n> でそのステージから始める。0 = チュートリアル）
-  python3 tools/solution.py [1|2|3] --frames   # 主な場面のフレーム番号を表示
+  python3 tools/solution.py [1|2|3|4] --frames   # 主な場面のフレーム番号を表示
 """
 import sys
 
@@ -51,6 +52,15 @@ STEPS = {
         "login monitor@10.50.0.30 watch;", "cat subject.log;", "logout;",
         "login kai@10.50.0.21 x;", "login director@10.50.0.99 yomi;", "ls;", "cat tokoyo.dat;",
     ],
+    4: [
+        "~~", "scan;", "probe 192.0.2.1;", "crack 192.0.2.1 22;", WAIT_LV2,
+        "login site@192.0.2.1 kagura-gate;", "cat ops.txt;", "~~", "scan;",
+        "probe 10.60.0.14;", "crack 10.60.0.14 23;", WAIT_LV1,
+        "login guard@10.60.0.14 yakin-3;", "cat patrol.txt;", "logout;",
+        "login director@10.60.0.2 yomi;", "cat frame.cfg;", "~~",
+        "login guest@10.60.0.33 eurydice;", "cat hello.txt;",
+        "logout;", "logout;", "logout;", "login boss@192.168.11.1 kenji77;", "ls;", "rm upload.queue;",
+    ],
 }
 
 # --frames で出す場面（その文字列を打ち終えた直後）
@@ -61,6 +71,8 @@ MARKERS = {
     3: [("brief", "~~"), ("office", "cat hosts.txt;~~scan;"), ("logsrv", "cat auth.log;rm logs;"),
         ("lab", "login root@10.40.0.1 t0koyo-gate;scan;"), ("monitor", "cat subject.log;"),
         ("vault", "login director@10.50.0.99 yomi;ls;")],
+    4: [("brief", "~~"), ("site", "cat ops.txt;~~scan;"), ("frame", "cat frame.cfg;~~"),
+        ("hello", "cat hello.txt;"), ("home", "login boss@192.168.11.1 kenji77;ls;")],
 }
 
 START, PER_CHAR = 150, 4

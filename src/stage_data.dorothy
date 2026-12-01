@@ -14,6 +14,7 @@
 //   {"type": "login"}                     ログインしたことがある（"user": "root" でそのユーザーとして）
 //   {"type": "read", "file": "a.txt"}     cat で読んだ
 //   {"type": "rm_logs"}                   rm logs でログを消した
+//   {"type": "removed", "file": "a.dat"}  rm でそのファイルを消した（"removable": true のファイルだけ消せる）
 //   {"type": "crack"} / {"type": "probe"} / {"type": "scan"}   そのマシンに対して / から実行した
 //   {"type": "discovered"} / {"type": "hacked"}               見つけた / ハッキングを完了した
 //   {"type": "command", "name": "help"}   直前に実行したコマンド（チュートリアル用）
@@ -250,10 +251,14 @@ class StageData {
                 }
                 let key: string = cat2("file", int_to_str(f));
                 mck_set_str(inst, key, jstr(fo, "text", ""));
+                // rm <name> で消せるか（"removable": true）と、消したときに出す文（"rm_text"）
+                mck_set_int(inst, cat2(key, "_rm"), jbool(fo, "removable"));
+                mck_set_str(inst, cat2(key, "_rmtext"), jstr(fo, "rm_text", ""));
                 f = f + 1;
             }
         }
         mck_set_str(inst, "files", names);
+        mck_set_str(inst, "removed", "");
 
         // 状態。スタート地点は最初から自分のもの
         var mine: int = 0;
@@ -480,6 +485,18 @@ class StageData {
         if (t == "probe") { return this.varInt(id, "probed"); }
         if (t == "scan") { return this.varInt(id, "scanned"); }
         if (t == "rm_logs") { return this.varInt(id, "logs_cleared"); }
+        if (t == "removed") {
+            let gone: string = jstr(c, "file", "");
+            let rmd: string = this.varStr(id, "removed");
+            let rn: int = list_size(rmd);
+            var ri: int = 0;
+            while (ri < rn) {
+                let rone: string = list_item_at(rmd, ri);
+                if (rone == gone) { return 1; }
+                ri = ri + 1;
+            }
+            return 0;
+        }
         if (t == "discovered") { return this.varInt(id, "discovered"); }
         if (t == "hacked") { return this.varInt(id, "owned"); }
         if (t == "read") {
@@ -535,6 +552,11 @@ class StageData {
             return s;
         }
         if (t == "rm_logs") { return "erase the logs (rm logs)"; }
+        if (t == "removed") {
+            let rf: string = jstr(c, "file", "");
+            let s5: string = cat3("delete ", rf, " (rm it)");
+            return s5;
+        }
         if (t == "crack") { return "crack its password"; }
         if (t == "probe") { return "probe it"; }
         if (t == "scan") { return "scan from it"; }

@@ -17,7 +17,7 @@
 // Variables on each machine instance (set by the host from the JSON):
 //   ip name level ports portnums links hidden remote_logs log_server login_message
 //   users ("guest,sysop") pass_<user> crack_user first_user
-//   files file0 file1 ...
+//   files file0 file1 ...  file<n>_rm (1 = rm can delete it) file<n>_rmtext  removed
 //   discovered owned(= fully hacked) access(= logged in once) access_users logs_cleared
 //   cracked probed scanned read_files     <- facts that hack conditions look at
 //
@@ -41,6 +41,7 @@ scenario game {
     var job_label: string = "";
     var job_progress: int = 0;       // 0-100
     var found: string = "";          // result of find_ip
+    var file_idx: int = -1;          // result of find_file
     var target: string = "";         // result of resolve
     var last_cmd: string = "";       // first word of the last command (for "command" conditions)
     var tutorial: int = 0;           // 1 in the training stage ("tutorial": true)
@@ -51,6 +52,7 @@ scenario game {
     var hacked: string = "";         // machines you fully hacked, in order (the DEVICE tab)
     // command names for Tab completion in the host (keep in sync with on command)
     var commands: string = "scan,probe,crack,login,logout,ls,cat,rm,status,whoami,echo,clear,help";
+    var pursuit: int = 0;            // 1 once the stage's "pursuit" started (TRACE rises every second)
     var memos: string = "";          // files read with cat, in order ("m0:memo.txt,m3:routes.txt");
                                      // the host shows them in the MEMO tab of the panel
                                      // (mails are read in the host's panel, toggled with ESC)
@@ -116,6 +118,22 @@ scenario game {
         }
     }
 
+    // Index of a file on the current machine in game.file_idx (-1 if none or deleted)
+    on find_file(fname) {
+        var files: string = get(game.cur + ".files");
+        var n: int = list_count(files);
+        var i: int = 0;
+        game.file_idx = -1;
+        while (i < n) {
+            if (list_item(files, i) == fname) {
+                if (list_has(get(game.cur + ".removed"), fname) == 0) {
+                    game.file_idx = i;
+                }
+            }
+            i += 1;
+        }
+    }
+
     // "<cmd> <ip>": put the machine in game.target only if it links to the current one.
     // A hidden machine can be reached directly once you know its IP
     on resolve(req) {
@@ -164,10 +182,36 @@ scenario game {
                 i += 1;
             }
             call("check_mail", 0);
+            call("check_pursuit", 0);
             if (check("goal", game.cur) == 1) {
                 game.state = "clear";
                 term_print("");
                 term_print(data("clear.message"));
+            }
+        }
+    }
+
+    // --- pursuit ----------------------------------------------------------------
+    // A stage may have "pursuit": {"when": <condition>, "per_second": 1, "message": "..."}.
+    // Once the condition holds, TRACE rises every second until the stage ends.
+    // The loop runs in its own fiber (@wait), so commands keep working meanwhile.
+
+    on check_pursuit(unused) {
+        if (game.pursuit == 0 && data_count("pursuit.when") > 0) {
+            if (check("pursuit.when", game.cur) == 1) {
+                game.pursuit = 1;
+                term_note("!! " + data("pursuit.message"));
+                call("pursue", 0);
+            }
+        }
+    }
+
+    on pursue(unused) {
+        var rate: float = data("pursuit.per_second");
+        while (game.state == "play") {
+            @wait 1.0;
+            if (game.state == "play") {
+                call("add_trace", rate);
             }
         }
     }
@@ -272,6 +316,7 @@ scenario game {
             term_print("  status                 what it takes to fully hack this machine");
             term_print("  ls / cat <file>        list / read files on this machine");
             term_print("  rm logs                erase your traces here (-15% TRACE)");
+            term_print("  rm <file>              delete a file (only some can be deleted)");
             term_print("  echo <text> / clear / help");
             if (game.tutorial == 1) {
                 term_print("  skip                   skip the training");
@@ -489,10 +534,15 @@ scenario game {
     // ls: files on the current machine (logs/ too if your traces remain)
     on cmd_ls(line) {
         var files: string = get(game.cur + ".files");
+        var removed: string = get(game.cur + ".removed");
         var n: int = list_count(files);
         var i: int = 0;
+        var shown: int = 0;
         while (i < n) {
-            term_print("  " + list_item(files, i));
+            if (list_has(removed, list_item(files, i)) == 0) {
+                term_print("  " + list_item(files, i));
+                shown += 1;
+            }
             i += 1;
         }
         var logs: int = 0;
@@ -500,7 +550,7 @@ scenario game {
             logs = 1;
             term_print("  logs/");
         }
-        if (n == 0 && logs == 0) {
+        if (shown == 0 && logs == 0) {
             term_print("  (empty)");
         }
     }
@@ -513,16 +563,8 @@ scenario game {
         } else if (fname == "logs" || fname == "logs/") {
             term_print("cat: " + fname + ": is a directory (try: rm logs)");
         } else {
-            var files: string = get(game.cur + ".files");
-            var n: int = list_count(files);
-            var i: int = 0;
-            var idx: int = -1;
-            while (i < n) {
-                if (list_item(files, i) == fname) {
-                    idx = i;
-                }
-                i += 1;
-            }
+            call("find_file", fname);
+            var idx: int = game.file_idx;
             if (idx < 0) {
                 term_print("cat: " + fname + ": no such file");
             } else {
@@ -548,15 +590,37 @@ scenario game {
         }
     }
 
+    // rm <file>: delete a file marked "removable": true (prints its "rm_text" first)
+    on rm_file(fname) {
+        call("find_file", fname);
+        var idx: int = game.file_idx;
+        if (idx < 0) {
+            term_print("rm: " + fname + ": no such file");
+        } else if (get(game.cur + ".file" + idx + "_rm") != 1) {
+            term_print("rm: " + fname + ": permission denied");
+        } else {
+            var removed: string = get(game.cur + ".removed");
+            if (removed == "") {
+                set(game.cur + ".removed", fname);
+            } else {
+                set(game.cur + ".removed", removed + "," + fname);
+            }
+            if (len(get(game.cur + ".file" + idx + "_rmtext")) > 0) {
+                term_print(get(game.cur + ".file" + idx + "_rmtext"));
+            }
+            term_print("removed " + fname);
+        }
+    }
+
     // rm logs: erase your traces on the current machine (-15%, once per machine).
     // Machines with "remote_logs": true keep no local logs, so this does nothing there.
     // A machine with "log_server": true collects the other machines' logs: -30% there
     on cmd_rm(line) {
         var what: string = word(line, 1);
         if (what == "") {
-            term_print("usage: rm logs");
+            term_print("usage: rm logs  /  rm <file>");
         } else if (what != "logs" && what != "logs/") {
-            term_print("rm: " + what + ": permission denied");
+            call("rm_file", what);
         } else if (get(game.cur + ".logs_cleared") == 1) {
             term_print("rm: no logs here");
         } else if (get(game.cur + ".remote_logs") == 1) {

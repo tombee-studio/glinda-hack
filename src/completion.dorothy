@@ -5,8 +5,8 @@
 //   crack <ip> <port>   そのマシンのポート番号
 //   login <user>@<ip>   知っているアカウント（ログインしたことがある / crack で見つけた）
 //                       "@" まで打ってあれば、その後ろに見つけたマシンの IP
-//   cat <file>          今いるマシンのファイル
-//   rm logs             logs
+//   cat <file>          今いるマシンのファイル（消したものは除く）
+//   rm logs / <file>    logs と、消せるファイル（"removable": true）
 //
 // Tab を押したときだけ呼ぶ（候補の文字列を作るので毎フレームは呼ばない）。
 import "strings.dorothy";
@@ -117,6 +117,32 @@ class TabCompleter {
         }
     }
 
+    // 今いるマシンのファイル（消したものは除く）。onlyRemovable = 1 なら rm で消せるものだけ
+    func pushFiles(out: Array<string>, word: string, onlyRemovable: int) {
+        let gv: GameView = this.gv;
+        let files: string = gv.readStr(gv.cur, "files");
+        let removed: string = gv.readStr(gv.cur, "removed");
+        let n: int = list_size(files);
+        var i: int = 0;
+        while (i < n) {
+            let name: string = list_item_at(files, i);
+            var ok: int = 1;
+            let rn: int = list_size(removed);
+            var r: int = 0;
+            while (r < rn) {
+                let gone: string = list_item_at(removed, r);
+                if (gone == name) { ok = 0; }
+                r = r + 1;
+            }
+            if (onlyRemovable == 1) {
+                let key: string = cat3("file", int_to_str(i), "_rm");
+                if (gv.readInt(gv.cur, key) != 1) { ok = 0; }
+            }
+            if (ok == 1) { this.pushIfMatch(out, name, word); }
+            i = i + 1;
+        }
+    }
+
     // 知っているアカウント user@ip（ログインしたことがある / crack で見つけた）
     func pushAccounts(out: Array<string>, word: string) {
         let gv: GameView = this.gv;
@@ -184,8 +210,11 @@ class TabCompleter {
         if (pos == 1) {
             if (cmd == "probe") { this.pushIps(out, "", word); }
             if (cmd == "crack") { this.pushIps(out, "", word); }
-            if (cmd == "cat") { this.pushCsv(out, gv.readStr(gv.cur, "files"), word); }
-            if (cmd == "rm") { this.pushIfMatch(out, "logs", word); }
+            if (cmd == "cat") { this.pushFiles(out, word, 0); }
+            if (cmd == "rm") {
+                this.pushIfMatch(out, "logs", word);
+                this.pushFiles(out, word, 1);
+            }
             if (cmd == "login") {
                 let at: int = str_index_of_char(word, 64);
                 if (at >= 0) {

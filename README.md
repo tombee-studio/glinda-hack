@@ -44,12 +44,12 @@ make run DOROTHY_DIR=/path/to/dorothy
 
 DEVICE とメモはステージをやり直すと消える。
 
-コマンドを打っている途中で **Tab** を押すと補完する。候補が 1 つならそれで埋め、複数なら共通部分まで埋めてプロンプトの下に候補を並べる（続けて Tab で順に選ぶ）。補完できるのは、1 語目のコマンド名、`probe` / `crack` の IP（見つけたマシン）、`crack <ip>` のポート、`login` のアカウント（ログインしたことがある / crack で見つけた `user@ip`。`@` まで打てば IP）、`cat` のファイル名、`rm logs`。
+コマンドを打っている途中で **Tab** を押すと補完する。候補が 1 つならそれで埋め、複数なら共通部分まで埋めてプロンプトの下に候補を並べる（続けて Tab で順に選ぶ）。補完できるのは、1 語目のコマンド名、`probe` / `crack` の IP（見つけたマシン）、`crack <ip>` のポート、`login` のアカウント（ログインしたことがある / crack で見つけた `user@ip`。`@` まで打てば IP）、`cat` のファイル名、`rm` の `logs` と消せるファイル。
 
 最初はチュートリアル（TRAINING）。ボスのメールが 1 通ずつ届き、その指示どおりに操作すると次のメールが届く（全 12 通。件名にもやることが書いてある。`skip` で飛ばしてステージ 1 へ）。
 練習用のネットワーク（自分の PC・ルータ・ターゲット）でひととおりの操作を覚え、クリア後に Enter でステージ 1 が始まる。
 
-ステージ 1 では黒鉄電子（Kurogane Denshi）のメインフレームから Project ORPHEUS のデータを、ステージ 2 では月城ロボティクス（Tsukishiro Robotics）の研究所から Project KAGEROU の設計データを、ステージ 3 では天ヶ瀬研究所（Amagase Institute）から 2 つを組み合わせた Project TOKOYO の記録を盗み出す（どれも架空の組織）。
+ステージ 1 では黒鉄電子（Kurogane Denshi）のメインフレームから Project ORPHEUS のデータを、ステージ 2 では月城ロボティクス（Tsukishiro Robotics）の研究所から Project KAGEROU の設計データを、ステージ 3 では天ヶ瀬研究所（Amagase Institute）から 2 つを組み合わせた Project TOKOYO の記録を盗み出す（どれも架空の組織）。ステージ 4 が最後の仕事で、ボスの正体が明らかになる。
 自分の端末から隣のマシンを見つけて乗っ取り、それを足場に奥へ進む。
 マシンごとに「ハッキング完了条件」があり（例: ログインしてファイルを読む、ログを消す）、`status` で確認できる。条件を満たすと `*** <名前> HACKED ***` と出て図の上で黄色になる。
 **完全にハッキングしたマシンからしか先へ進めない**（`scan` / `probe` / `crack` / `login` は現在地を乗っ取り終えてから）。目的のマシンのハッキングを完了したらクリア。
@@ -67,6 +67,7 @@ DEVICE とメモはステージをやり直すと消える。
 | `logout` | 1 つ前のマシンに戻る | 0 |
 | `ls` / `cat <file>` | 現在地のファイル一覧 / 中身を読む。手がかりや隠れた IP が書いてある | 0 |
 | `rm logs` | 現在地に残った自分の痕跡を消す（自分の端末以外、各マシン 1 回） | -15%（ログサーバーでは -30%） |
+| `rm <file>` | ファイルを消す（消せるファイルだけ。ほかは permission denied） | 0 |
 | `status` | 現在地のハッキング完了条件（`[x]` / `[ ]`）とステージの目的 | 0 |
 | `skip` | チュートリアルのみ。チュートリアルを飛ばす | 0 |
 | （ESC） | MAIL / DEVICE / MEMO のパネルを開く / 閉じる（SHIFT + ← / → でタブ、↑ / ↓ で選ぶ） | 0 |
@@ -131,6 +132,26 @@ RESEARCH-GW の root パスワード `t0koyo-gate` は auth.log の「ユーザ�
 auth.log を読む前にログサーバーを消しても、ファイルは残る（消えるのはあなたの痕跡だけ）。
 自動入力で最短手順を通すと TRACE 約 51% でクリアできる（`python3 tools/solution.py 3`）。
 
+### ステージ 4（`data/stage4.json`、ネタバレ注意）
+
+```
+192.168.11.3  自分（mail.cfg: メールの中継は 192.168.11.1）
+  ├─ 192.168.11.1  HOME-RT（ルータ、Lv3、scan に出ない）ボスの中継。upload.queue を rm でクリア
+  └─ 192.0.2.1  KAGURA-GW（ルータ、Lv2）ops.txt: 所長は金庫のパスワードを使い回す
+       ├─ 10.60.0.14  GUARD-PC（Lv1）patrol.txt: 所長は被験体を Yomi と呼ぶ / 被験体の名乗る名は EURYDICE
+       └─ 10.60.0.2   FRAME-CTRL（Lv3）frame.cfg: 192.168.11.1 からのアップロードを待っている
+            └─ 10.60.0.33  FRAME-3（Lv3）被験体そのもの。hello.txt: ボスの正体とパスワード
+```
+
+ボス（ORPHEUS-01）の依頼は FRAME-CTRL に入るところまで。そこで被験体（ORPHEUS-02）からメールが届き、ボスが KAGEROU の体を自分で上書きしようとしていると分かる。
+FRAME-CTRL の `director` のパスワード `yomi` はステージ 3 と同じ（ops.txt の「使い回し」と patrol.txt から）、FRAME-3 の `guest` は `eurydice`、HOME-RT の `boss` は `kenji77`（ステージ 1 の Kenji のパスワード。hello.txt に書いてある）。
+新しい要素は 2 つ。
+
+- `rm <file>`: `"removable": true` のファイルだけ消せる（`"rm_text"` があれば消したときに出す）。条件 `{"type": "removed", "file": "..."}` で判定する
+- 追跡（`"pursuit"`）: 条件を満たすと TRACE が毎秒上がり始める（このステージは hello.txt を読んだら毎秒 +1%）。そこから家に戻って upload.queue を消すまでが時間との勝負
+
+自動入力で最短手順を通すと TRACE 約 37% でクリアできる（追跡が始まるのは約 33% のとき。人の手なら残り約 67 秒。`python3 tools/solution.py 4`）。
+
 ## 開発用
 
 - `make shot` — 120 フレーム目の画面を `build/screenshot.bmp` に保存して終了
@@ -138,7 +159,7 @@ auth.log を読む前にログサーバーを消しても、ファイルは残�
 - `GH_NOCRT=1 make run` — ブラウン管風の効果を切る
 - `make check` — 下の「右結合」に引っかかる式がないか調べる（何も出なければ OK）
 - `GH_STAGE=1 make run` — 始めるステージを番号で選ぶ（`data/game.json` の `stages` の順。0 = チュートリアル）
-- `GH_STAGE=1 GH_TYPE="$(python3 tools/solution.py)" GH_SCREENSHOT=3380 ./build/glinda-hack` — ステージ 1 を最短手順で通しプレイしてクリア画面を保存（ステージ 2 / 3 は `GH_STAGE=2` と `solution.py 2` のように。`python3 tools/solution.py [1|2|3] --frames` で主な場面のフレーム番号）
+- `GH_STAGE=1 GH_TYPE="$(python3 tools/solution.py)" GH_SCREENSHOT=3380 ./build/glinda-hack` — ステージ 1 を最短手順で通しプレイしてクリア画面を保存（ステージ 2〜4 は `GH_STAGE=2` と `solution.py 2` のように。`python3 tools/solution.py [1|2|3|4] --frames` で主な場面のフレーム番号）
 - `python3 tools/bmp2png.py build/screenshot.bmp out.png [倍率] [x0,y0,x1,y1]` — スクリーンショットを PNG に
 
 画面はゲーム内では 640 x 480 で描き、ウィンドウには `data/game.json` の `"window_scale"` 倍（いまは 1.5 = 960 x 720、0.5〜4、省略時 1）に拡大して出す。マップの位置などはすべて 640 x 480 の座標で書く。スクリーンショットもウィンドウの大きさで保存される。
@@ -154,6 +175,7 @@ data/tutorial.json      チュートリアル（練習用ネットワークと�
 data/stage1.json        ステージ 1（Project ORPHEUS）
 data/stage2.json        ステージ 2（Project KAGEROU）
 data/stage3.json        ステージ 3（Project TOKOYO）
+data/stage4.json        ステージ 4（最後の仕事）
 scripts/game.mck        ゲームのルール（Munchkin）。scenario game = 進行とコマンド処理
 src/main.dorothy        アプリ・Munchkin ランタイム・Scene の組み立て
 src/json.dorothy        JSON パーサ（ドット区切りのパスで引ける）
@@ -174,7 +196,7 @@ src/strings.dorothy     文字列ユーティリティ（切り出し・trim な
 src/consts.dorothy      画面サイズ・色・スクリプトと data/game.json のパスなどの定数
 tools/gen_font.py       フォントデータの生成スクリプト（グリフはここで編集）
 tools/check_assoc.py    右結合に引っかかる式の検出（make check）
-tools/solution.py       ステージ 1〜3 の最短手順（自動入力用）
+tools/solution.py       ステージ 1〜4 の最短手順（自動入力用）
 tools/bmp2png.py        スクリーンショットの変換
 lib/                    Glinda / Munchkin へのリンク（make が作る）
 build/                  生成物
@@ -194,6 +216,7 @@ build/                  生成物
   "goal":  [{"type": "hacked", "machine": "m6", "label": "..."}],  // クリア条件
   "clear": {"title": "ACCESS GRANTED", "message": "*** ... ***"},  // クリア時の表示
   "tutorial": false,                               // true = チュートリアル（skip が使える）
+  "pursuit": {"when": {...}, "per_second": 1, "message": "..."},  // 条件を満たすと TRACE が毎秒上がる（省略可）
   "mails": [{                                      // ボスからのメール（上から順に調べる）
     "id": "inside", "from": "BOSS",
     "after": "brief",                              // このメールが届いた後でないと届かない（省略可）
@@ -216,7 +239,7 @@ build/                  生成物
     "remote_logs": false,          // true = ログがログサーバーに送られ、rm logs が効かない
     "log_server": false,           // true = ログサーバー。ここでの rm logs は TRACE -30%
     "login_message": "...",        // ログインしたときに出す（省略可）
-    "files": [{"name": "board.txt", "text": "..."}],
+    "files": [{"name": "board.txt", "text": "..."}],   // "removable": true で rm <name> で消せる（"rm_text" は消したときの文）
     "hack": [{"type": "login"}, {"type": "read", "file": "board.txt"}]  // ハッキング完了条件（省略時はログインだけ）
   }]
 }
@@ -229,6 +252,7 @@ build/                  生成物
 | `login`（`user`） | ログインしたことがある（`user` があればそのユーザーとして） |
 | `read`（`file`） | そのファイルを `cat` した |
 | `rm_logs` | `rm logs` した |
+| `removed`（`file`） | そのファイルを `rm` で消した |
 | `crack` / `probe` / `scan` | そのマシンを crack / probe した、そのマシンから scan した |
 | `discovered` / `hacked` | 見つけた / ハッキングを完了した |
 | `command`（`name`） | 直前に打ったコマンド（チュートリアル用） |

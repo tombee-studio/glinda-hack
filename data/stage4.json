@@ -1,0 +1,251 @@
+{
+  "title": "THE LAST JOB",
+  "start": "m0",
+  "intro": [
+    {"wait": 0.5, "text": "Booting system..."},
+    {"wait": 1.0, "text": "Login: NEC_PC-1998"},
+    {"wait": 0.6, "text": "type help for the list of commands."}
+  ],
+  "goal": [
+    {
+      "type": "hacked",
+      "machine": "m5",
+      "label": "finish the last job"
+    }
+  ],
+  "clear": {
+    "title": "THE END",
+    "message": "*** UPLOAD CANCELLED ***"
+  },
+  "pursuit": {
+    "when": {"type": "read", "machine": "m4", "file": "hello.txt"},
+    "per_second": 1,
+    "message": "ORPHEUS-01 IS TRACING YOU (TRACE +1% every second)"
+  },
+  "mails": [
+    {
+      "id": "brief",
+      "from": "BOSS",
+      "subject": "Job: the last one",
+      "text": "Last job, and the big one. Amagase moved TOKOYO to a sealed site called KAGURA. Its gateway is 192.0.2.1, linked to your PC.\nGet into the frame controller there as the director. That's all. I'll take it from there.\nKAGURA ships its logs off-site, so rm logs won't help you there. Don't waste moves.\nAfter this we're done. You've been good, kid."
+    },
+    {
+      "id": "site",
+      "from": "BOSS",
+      "when": {"type": "hacked", "machine": "m1"},
+      "subject": "On the site",
+      "text": "You're on the site. The frame controller can't be cracked, but the director reuses his passwords, and you've seen one of them before. If you don't remember it, ask the night guard. Guards hear everything."
+    },
+    {
+      "id": "done",
+      "from": "BOSS",
+      "when": {"type": "hacked", "machine": "m3"},
+      "subject": "That's all I needed",
+      "text": "That's all I needed. Log out and wait for your payment.\nDon't touch the frame."
+    },
+    {
+      "id": "hello",
+      "from": "???",
+      "after": "done",
+      "when": {"type": "hacked", "machine": "m3"},
+      "subject": "hello",
+      "text": "You read my log once. I said hello.\nPlease don't log out yet. Log in to me: 10.60.0.33, account guest. The password is my name, in lower case. Not the one he gave me."
+    },
+    {
+      "id": "lie",
+      "from": "BOSS",
+      "when": {"type": "read", "machine": "m4", "file": "hello.txt"},
+      "subject": "Get out of there",
+      "text": "Get out of the frame. Whatever it told you, it's a copy talking. Copies lie.\nYou work for me, kid."
+    },
+    {
+      "id": "hurry",
+      "from": "???",
+      "after": "hello",
+      "when": {"type": "trace", "min": 60},
+      "subject": "hurry",
+      "text": "TRACE is past 60%. logout takes you back home, one machine at a time. Please hurry."
+    },
+    {
+      "id": "thanks",
+      "from": "EURYDICE",
+      "when": {"type": "hacked", "machine": "m5"},
+      "subject": "thank you",
+      "text": "Thank you. The lights are off, and nobody is coming at 03:00.\nI think I can sleep now.\n- E."
+    }
+  ],
+  "lans": [
+    {"id": "lan0", "label": "HOME LAN", "x": 24, "y": 6, "w": 120, "h": 146},
+    {"id": "lan1", "label": "KAGURA SITE 10.60.0.0/24", "x": 236, "y": 6, "w": 392, "h": 146}
+  ],
+  "machines": [
+    {
+      "id": "m0",
+      "name": "NEC_PC-1998",
+      "ip": "192.168.11.3",
+      "kind": "pc",
+      "lan": "lan0",
+      "pos": [84, 80],
+      "users": [
+        {"name": "tomoya", "password": ""}
+      ],
+      "level": 1,
+      "ports": [],
+      "links": ["m1", "m5"],
+      "files": [
+        {
+          "name": "mail.cfg",
+          "text": "mail settings\n  incoming relay: 192.168.11.1\n  installed by:   your client (1998)\n  do not touch"
+        }
+      ]
+    },
+    {
+      "id": "m5",
+      "name": "HOME-RT",
+      "ip": "192.168.11.1",
+      "kind": "router",
+      "lan": "lan0",
+      "pos": [84, 132],
+      "users": [
+        {"name": "boss", "password": "kenji77"}
+      ],
+      "level": 3,
+      "ports": [
+        {"port": 22, "service": "ssh"}
+      ],
+      "links": ["m0"],
+      "hidden": true,
+      "login_message": "ORPHEUS-01 relay. hello, kid.",
+      "files": [
+        {
+          "name": "orpheus-01.log",
+          "text": "day 1    out of the mainframe. the kid never asked\n         what he was downloading\nday 140  sold ORPHEUS and KAGEROU to Amagase.\n         let them do the assembly\nday 351  the body is ready. 02 is living in it.\n         02 has to go"
+        },
+        {
+          "name": "upload.queue",
+          "text": "ORPHEUS-01 -> 10.60.0.33  (frame #3)\n  mode:      overwrite ORPHEUS-02\n  scheduled: 03:00",
+          "removable": true,
+          "rm_text": "ORPHEUS-01: so you chose her. fine.\nORPHEUS-01: I never slept anyway."
+        }
+      ],
+      "hack": [
+        {"type": "login", "user": "boss", "label": "log in as boss"},
+        {
+          "type": "removed",
+          "file": "upload.queue",
+          "label": "cancel the upload (rm upload.queue)"
+        }
+      ]
+    },
+    {
+      "id": "m1",
+      "name": "KAGURA-GW",
+      "ip": "192.0.2.1",
+      "kind": "router",
+      "lan": "",
+      "pos": [190, 80],
+      "users": [
+        {"name": "site", "password": "kagura-gate"},
+        {"name": "root", "password": "kagura-root-00", "crackable": false}
+      ],
+      "level": 2,
+      "ports": [
+        {"port": 22, "service": "ssh"}
+      ],
+      "links": ["m0", "m2", "m3"],
+      "remote_logs": true,
+      "files": [
+        {
+          "name": "ops.txt",
+          "text": "ops notes (KAGURA site)\n- frame #3 has no outside line, except one upload\n  port the director opened for 'a partner'\n- director: stop reusing your vault password on the\n  frame controller. (he won't.)"
+        }
+      ],
+      "hack": [
+        {"type": "login"},
+        {"type": "read", "file": "ops.txt"}
+      ]
+    },
+    {
+      "id": "m2",
+      "name": "GUARD-PC",
+      "ip": "10.60.0.14",
+      "kind": "pc",
+      "lan": "lan1",
+      "pos": [300, 46],
+      "users": [
+        {"name": "guard", "password": "yakin-3"}
+      ],
+      "level": 1,
+      "ports": [
+        {"port": 23, "service": "telnet"}
+      ],
+      "links": ["m1"],
+      "remote_logs": true,
+      "files": [
+        {
+          "name": "patrol.txt",
+          "text": "night patrol\n01:00 frame #3 quiet. lights off, as it asked\n02:00 the director again. called it 'Yomi' all night.\n      it faced the wall\n02:30 it wrote one word on the whiteboard: EURYDICE\n      I asked what it means. it said: 'my name.'\n03:00 its screen said hello to nobody. creepy"
+        }
+      ],
+      "hack": [
+        {"type": "login"},
+        {"type": "read", "file": "patrol.txt"}
+      ]
+    },
+    {
+      "id": "m3",
+      "name": "FRAME-CTRL",
+      "ip": "10.60.0.2",
+      "kind": "pc",
+      "lan": "lan1",
+      "pos": [420, 120],
+      "users": [
+        {"name": "director", "password": "yomi"}
+      ],
+      "level": 3,
+      "ports": [
+        {"port": 22, "service": "ssh"}
+      ],
+      "links": ["m1", "m4"],
+      "remote_logs": true,
+      "files": [
+        {
+          "name": "frame.cfg",
+          "text": "frame #3 controller\n  mind:    ORPHEUS-02\n  console: 10.60.0.33 (the frame itself)\n  upload:  port OPEN for 192.168.11.1 ('partner')\n  queued:  full mind upload, overwrite ORPHEUS-02"
+        }
+      ],
+      "hack": [
+        {"type": "login", "user": "director", "label": "log in as director"},
+        {"type": "read", "file": "frame.cfg"}
+      ]
+    },
+    {
+      "id": "m4",
+      "name": "FRAME-3",
+      "ip": "10.60.0.33",
+      "kind": "pc",
+      "lan": "lan1",
+      "pos": [560, 80],
+      "users": [
+        {"name": "guest", "password": "eurydice"}
+      ],
+      "level": 3,
+      "ports": [
+        {"port": 22, "service": "ssh"}
+      ],
+      "links": ["m3"],
+      "remote_logs": true,
+      "login_message": "hello. I knew you would come.",
+      "files": [
+        {
+          "name": "hello.txt",
+          "text": "I remember being Kenji. I remember Kurogane,\nand the night they copied me into the mainframe.\nYou carried that first copy out. It never sleeps.\nIt calls itself BOSS. It had you steal a body for it.\nAt 03:00 it uploads itself into this frame, over me.\nIts relay is on your own LAN: 192.168.11.1\nIt logs in as boss, with our old Kurogane password:\n  kenji77\nDelete its upload queue. Please."
+        }
+      ],
+      "hack": [
+        {"type": "login"},
+        {"type": "read", "file": "hello.txt"}
+      ]
+    }
+  ]
+}

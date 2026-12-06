@@ -12,6 +12,7 @@
   - コンパイラはリポジトリの `dist/dorothy` を使う。`/usr/local/bin/dorothy`（10/25 版）は `pointer` 型に未対応で Glinda をコンパイルできない
   - Glinda と Munchkin はシンボリックリンク `lib/glinda.dorothy` / `lib/munchkin.dorothy` で参照する（make が作る）
 - clang、SDL2、pkg-config（`brew install sdl2 pkg-config`）
+- Windows の場合は下の「Windows でのビルド」
 
 ## ビルドと実行
 
@@ -27,6 +28,37 @@ make run DOROTHY_DIR=/path/to/dorothy
 
 ウィンドウを閉じると終了する（ESC はメールの表示 / 非表示）。スクリプトを相対パスで読むので、プロジェクトのフォルダから起動する。
 `scripts/game.mck` や `data/*.json` を書き換えただけならビルドし直さなくてよい（起動時とステージの開始時に読み込む）。
+
+`make package` で、実行ファイルと `scripts` / `data` を `build/package` にまとめる（Windows では DLL も入る。フォルダごと渡せばダブルクリックで起動できる）。
+
+### Windows でのビルド
+
+[MSYS2](https://www.msys2.org/) の **UCRT64** シェルでビルドする。
+
+1. MSYS2 を入れ（`winget install MSYS2.MSYS2`）、UCRT64 シェルで道具を入れる:
+
+   ```sh
+   pacman -S --needed mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-clang mingw-w64-ucrt-x86_64-SDL2 mingw-w64-ucrt-x86_64-pkgconf make
+   ```
+
+2. dorothy の `develop-llvm` ブランチ（Glinda / Munchkin 入り）を Windows 向けに直したものをビルドする:
+
+   ```sh
+   cd ../dorothy
+   mkdir -p obj Lib dist
+   make lib
+   g++ --std=c++17 -o dist/dorothy.exe cli/main.cpp Lib/libdorothy.a
+   ```
+
+   Windows 向けの直し（`src/llvm_gen.cpp`）: C ヘッダを読むときの一時ファイルを `/tmp` ではなく `%TEMP%` に置く、`2>/dev/null` を `2>NUL` にする、C の `long` を 32 ビット（LLP64）として扱う、`__size_t` や `__attribute__((cdecl))` の付いた関数型を読めるようにする
+
+3. このフォルダで `make run`（dorothy が `../dorothy` 以外にあるときは `make run DOROTHY_DIR=...`）
+
+Windows での違い:
+
+- `lib/*.dorothy` はシンボリックリンクではなく、dorothy リポジトリの絶対パスを `import` するだけのファイルになる（コピーだと Munchkin の中の相対 import が辿れないため）
+- MSYS2 の SDL2 は SDL3 の互換層（sdl2-compat）。SDL2main は使わず `-lSDL2` だけをリンクする。ビルド時に `SDL2.dll` / `SDL3.dll` などを `build/` にコピーするので、MSYS2 の外（PowerShell やエクスプローラー）からも起動できる
+- sdl2-compat に SDL2 形式の `SDL_TEXTINPUT` を `SDL_PushEvent` すると落ちるため、`GH_TYPE` の文字は SDL のイベントを経由せず入力欄に直接入れる（キーは今までどおりイベントで送る）
 
 ## 遊べること（現時点）
 

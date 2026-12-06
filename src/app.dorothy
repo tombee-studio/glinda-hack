@@ -156,8 +156,15 @@ class TerminalApp: GlindaApp {
             ev[0] = sdl_keydown();
             ev[5] = key_down();
         } else {
-            ev[0] = sdl_textinput();
-            ev[3] = c;
+            // 文字は SDL_TEXTINPUT を積まずに直接入れる。sdl2-compat（Windows の MSYS2 など）では
+            // SDL2 形式の SDL_TEXTINPUT を SDL_PushEvent すると SDL3 の中で落ちる
+            if (c >= 32) {
+                if (c <= 126) {
+                    this.input.addText(char_str(c));
+                }
+            }
+            this.scriptPos = this.scriptPos + 1;
+            return 0;
         }
         SDL_PushEvent(ev);
         this.scriptPos = this.scriptPos + 1;

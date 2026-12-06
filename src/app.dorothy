@@ -1,5 +1,6 @@
 // GlindaApp を継承し、メインループを差し替える
 //  - キー入力: 文字入力（SDL_TEXTINPUT）と Enter / Backspace を InputState に詰めてゲーム側へ渡す
+//    IME は使わない（SDL が付けるたびに外す。src/platform.c）
 //  - ゲームは viewW x viewH（640 x 480）で描き、ウィンドウには zoom 倍で出す
 //  - ブラウン管風の後処理（crt.dorothy）。環境変数 GH_NOCRT があれば無効
 //  - 開発用:
@@ -14,9 +15,12 @@ import "SDL2/SDL.h";
 import "crt.dorothy";
 import "input.dorothy";
 import "strings.dorothy";
+// src/platform.c（C）: ウィンドウから IME を外す（Windows のみ。ほかでは何もしない）
+import gh_detach_ime;
 
 // SDL のイベント種別とキーコード
 func sdl_quit() -> int { return 256; }
+func sdl_windowevent() -> int { return 512; }
 func sdl_keydown() -> int { return 768; }
 func sdl_textinput() -> int { return 771; }
 func key_escape() -> int { return 27; }
@@ -227,6 +231,9 @@ class TerminalApp: GlindaApp {
         var w: int = 0;
         var ended: int = 0;
         SDL_StartTextInput();
+        // SDL はテキスト入力を始めるとき（ここと、フォーカスが戻るたび）にウィンドウへ IME を付ける。
+        // 日本語入力がオンだと英数字が SDL_TEXTINPUT にならないので、その後で外す（src/platform.c）
+        gh_detach_ime();
         while (this.running == 1) {
             this.input.clear();
             this.feedScript();
@@ -235,6 +242,10 @@ class TerminalApp: GlindaApp {
                 eventType = event[0];
                 if (eventType == sdl_quit()) {
                     this.running = 0;
+                }
+                // フォーカスが戻ったとき SDL が IME を付け直すので、ウィンドウのイベントのたびに外す
+                if (eventType == sdl_windowevent()) {
+                    gh_detach_ime();
                 }
                 if (eventType == sdl_keydown()) {
                     keycode = event[5];

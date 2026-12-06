@@ -9,6 +9,8 @@ DOROTHY     ?= $(DOROTHY_DIR)/dist/dorothy.exe
 # MSYS2 の SDL2（sdl2-compat）の pkg-config は SDL2main と -mwindows を付けるが、
 # Dorothy の main は SDL_main に置き換わらないので SDL2 本体だけをリンクする
 SDL_FLAGS   := -lSDL2
+# src/platform.c の ImmDisableIME（IME を止める）
+SYS_LIBS    := -limm32
 SDL_BIN     := $(or $(MINGW_PREFIX),/ucrt64)/bin
 EXE         := .exe
 PYTHON      ?= python
@@ -20,6 +22,7 @@ DOROTHY_DIR ?= $(HOME)/Documents/CppProjects/dorothy
 # /usr/local/bin/dorothy (10/25) は pointer 型に未対応のため、リポジトリのビルドを使う
 DOROTHY     ?= $(DOROTHY_DIR)/dist/dorothy
 SDL_FLAGS   := $(shell pkg-config --cflags --libs sdl2)
+SYS_LIBS    :=
 EXE         :=
 PYTHON      ?= python3
 RELEASE_LDFLAGS :=
@@ -29,6 +32,8 @@ CLANG       ?= clang
 
 TARGET := build/glinda-hack$(EXE)
 SRCS   := $(wildcard src/*.dorothy)
+# OS ごとの処理（C）。game.ll と一緒にリンクする
+C_SRCS := src/platform.c
 GLINDA := lib/glinda.dorothy
 MUNCHKIN := lib/munchkin.dorothy
 
@@ -61,10 +66,10 @@ $(MUNCHKIN):
 	ln -sf $(DOROTHY_DIR)/frameworks/munchkin/munchkin.dorothy $@
 endif
 
-$(TARGET): $(SRCS) $(GLINDA) $(MUNCHKIN)
+$(TARGET): $(SRCS) $(C_SRCS) $(GLINDA) $(MUNCHKIN)
 	mkdir -p build
 	$(DOROTHY) --emit-llvm src/main.dorothy > build/game.ll
-	$(CLANG) -x ir build/game.ll -o $@ -Wno-override-module $(SDL_FLAGS)
+	$(CLANG) -x ir build/game.ll -x none $(C_SRCS) -o $@ -Wno-override-module $(SDL_FLAGS) $(SYS_LIBS)
 ifneq ($(WINDOWS),)
 	# MSYS2 のシェルの外（エクスプローラーや PowerShell）からも起動できるよう、使う DLL を横に置く
 	# （SDL2.dll は sdl2-compat で、SDL3.dll を実行時に読み込むので ldd には出ない）
@@ -101,7 +106,7 @@ RELEASE_ZIP := build/glinda-hack-$(VERSION)-$(PLATFORM).zip
 release: $(TARGET)
 	rm -rf build/release $(RELEASE_ZIP)
 	mkdir -p $(RELEASE_DIR)
-	$(CLANG) -x ir build/game.ll -O1 -o $(RELEASE_DIR)/glinda-hack$(EXE) -Wno-override-module $(RELEASE_LDFLAGS) $(SDL_FLAGS)
+	$(CLANG) -x ir build/game.ll -x none $(C_SRCS) -O1 -o $(RELEASE_DIR)/glinda-hack$(EXE) -Wno-override-module $(RELEASE_LDFLAGS) $(SDL_FLAGS) $(SYS_LIBS)
 	if ls build/*.dll >/dev/null 2>&1; then cp build/*.dll $(RELEASE_DIR)/; fi
 	cp -r scripts data $(RELEASE_DIR)/
 	if command -v zip >/dev/null 2>&1; then \

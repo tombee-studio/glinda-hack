@@ -28,5 +28,8 @@ func gauge_y() -> int { return 408; }
 // ゲームのロジックとステージ（プロジェクトのフォルダから起動する前提の相対パス）
 func script_path() -> string { return "scripts/game.mck"; }
 
+// スクリプトとステージを 1 つにまとめたバイナリ（配布用。無ければ scripts/ と data/ を読む）
+func bundle_path() -> string { return "game.dat"; }
+
 // ステージの一覧（data/game.json）。ステージ本体も data/ の JSON
 func game_data_path() -> string { return "data/game.json"; }

@@ -376,6 +376,12 @@ class JsonParser {
 // ファイルを読んで解析する。失敗したら標準出力に理由を出して null
 func json_parse_file(path: string) -> JsonValue? {
     let text: string = mck_read_file_text(path);
+    let v: JsonValue? = json_parse_text(text, path);
+    return v;
+}
+
+// 読み込み済みの text を解析する（path はエラーの表示用）。空なら読めなかったものとして null
+func json_parse_text(text: string, path: string) -> JsonValue? {
     if (strlen(text) == 0) {
         let fmt: string = "json: cannot read %s\n";
         printf(fmt, path);

@@ -27,6 +27,7 @@ import "string.h";
 import "json.dorothy";
 import "strings.dorothy";
 import "mck_funcs.dorothy";
+import "assets.dorothy";
 
 func mck_set_str(inst: MunchkinInstance, key: string, s: string) {
     var v: MunchkinValue = MunchkinValue();
@@ -82,8 +83,8 @@ func jcsv(obj: JsonValue, key: string) -> string {
 // data/game.json の "window_scale"（ウィンドウの倍率）を百分率で（1.5 -> 150）。
 // 無い・読めないときは 100、範囲は 50〜400。
 // dist/dorothy では -> double の関数（メソッドでないもの）が小数部を捨てるので、整数で返す
-func read_window_scale_pct(path: string) -> int {
-    let root: JsonValue? = json_parse_file(path);
+func read_window_scale_pct(assets: GameAssets, path: string) -> int {
+    let root: JsonValue? = assets.json(path);
     if (root == null) { return 100; }
     let v: JsonValue? = root.get("window_scale");
     if (v == null) { return 100; }
@@ -96,14 +97,16 @@ func read_window_scale_pct(path: string) -> int {
 
 class StageData {
     var rt: MunchkinRuntime;
+    var assets: GameAssets;
     var scriptPath: string;
     var stagePaths: Array<string>;
     var stageIndex: int;
     var stage: JsonValue;
     var warned: Array<string>;
 
-    constructor(rt: MunchkinRuntime, scriptPath: string) {
+    constructor(rt: MunchkinRuntime, assets: GameAssets, scriptPath: string) {
         this.rt = rt;
+        this.assets = assets;
         this.scriptPath = scriptPath;
         this.stagePaths = [];
         this.stageIndex = 0;
@@ -113,7 +116,7 @@ class StageData {
 
     // data/game.json を読む。GH_STAGE=<番号> で始めるステージを変えられる（開発用）
     func loadGame(path: string) -> int {
-        let root: JsonValue? = json_parse_file(path);
+        let root: JsonValue? = this.assets.json(path);
         if (root == null) { return 0; }
         let stages: JsonValue? = root.get("stages");
         if (stages == null) {
@@ -153,12 +156,12 @@ class StageData {
     func loadStage(index: int) -> int {
         this.stageIndex = index;
         let path: string = this.stagePaths[index];
-        let st: JsonValue? = json_parse_file(path);
+        let st: JsonValue? = this.assets.json(path);
         if (st == null) { return 0; }
         this.stage = st;
         this.warned = [];
 
-        let ok: int = this.rt.load(this.scriptPath);
+        let ok: int = this.assets.loadScript(this.rt, this.scriptPath);
         if (ok != 1) { return 0; }
 
         let start: string = jstr(st, "start", "");
@@ -185,7 +188,7 @@ class StageData {
         let g: MunchkinInstance? = this.rt.findInstance("game");
         if (g == null) {
             let fmt: string = "%s: scenario game is missing\n";
-            printf(fmt, this.scriptPath);
+            printf(fmt, this.assets.scriptSource(this.scriptPath));
             return 0;
         }
         mck_set_str(g, "cur", start);

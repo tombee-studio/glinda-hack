@@ -103,7 +103,7 @@ jobs:
             echo "## 遊び方（Windows）"
             echo
             echo "\`glinda-hack-${TAG}-windows-x64.zip\` を展開し、\`glinda-hack/glinda-hack.exe\` をダブルクリックする。"
-            echo "\`scripts\` と \`data\` を同じフォルダから読むので、フォルダの中身は一緒に置いておく。"
+            echo "スクリプトとステージは \`game.dat\` にまとめてあり、同じフォルダから読むので、フォルダの中身は一緒に置いておく。"
           } > build/release-notes.md
           gh release create "$TAG" "$zip" \
             --target "$GITHUB_SHA" \

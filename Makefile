@@ -29,10 +29,13 @@ CLANG       ?= clang
 
 TARGET := build/glinda-hack$(EXE)
 SRCS   := $(wildcard src/*.dorothy)
+# スクリプトとステージを 1 つにまとめたバイナリ（配布用）
+BUNDLE := build/game.dat
+ASSETS := $(wildcard scripts/*.mck) $(wildcard data/*.json)
 GLINDA := lib/glinda.dorothy
 MUNCHKIN := lib/munchkin.dorothy
 
-.PHONY: all run shot check clean package release
+.PHONY: all run shot check clean bundle package release
 
 all: $(TARGET)
 
@@ -82,28 +85,34 @@ TYPE  ?=
 shot: $(TARGET)
 	GH_SCREENSHOT=$(FRAME) GH_TYPE="$(TYPE)" ./$(TARGET)
 
-# 配布用: 実行ファイル（Windows では DLL も）と scripts / data を build/package にまとめる
-# スクリプトとステージを相対パスで読むので、このフォルダの中で起動する（ダブルクリックでよい）
-package: $(TARGET)
+# scripts/game.mck（コンパイル済み）と data/*.json を 1 つのバイナリ build/game.dat にまとめる
+# ゲーム自身が GH_PACK=<出力先> で作る（形式は src/assets.dorothy）
+bundle: $(BUNDLE)
+
+$(BUNDLE): $(TARGET) $(ASSETS)
+	GH_PACK=$@ ./$(TARGET)
+
+# 配布用: 実行ファイル（Windows では DLL も）と game.dat を build/package にまとめる
+# game.dat を相対パスで読むので、このフォルダの中で起動する（ダブルクリックでよい）
+package: $(TARGET) $(BUNDLE)
 	rm -rf build/package
 	mkdir -p build/package
-	cp $(TARGET) build/package/
+	cp $(TARGET) $(BUNDLE) build/package/
 	if ls build/*.dll >/dev/null 2>&1; then cp build/*.dll build/package/; fi
-	cp -r scripts data build/package/
 
-# リリース版: 最適化した実行ファイルを scripts / data（Windows では DLL も）と一緒に
+# リリース版: 最適化した実行ファイルを game.dat（Windows では DLL も）と一緒に
 # build/release/glinda-hack にまとめ、build/glinda-hack-<版>-<OS>.zip にする（版は git describe）
 # 最適化は -O1。-O2 にすると Dorothy の出力した IR のせいか、文字列定数を free して落ちる
 # （saveScreenshot で確認した。-O1 なら全ステージを通しで遊べる）
 VERSION     := $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 RELEASE_DIR := build/release/glinda-hack
 RELEASE_ZIP := build/glinda-hack-$(VERSION)-$(PLATFORM).zip
-release: $(TARGET)
+release: $(TARGET) $(BUNDLE)
 	rm -rf build/release $(RELEASE_ZIP)
 	mkdir -p $(RELEASE_DIR)
 	$(CLANG) -x ir build/game.ll -O1 -o $(RELEASE_DIR)/glinda-hack$(EXE) -Wno-override-module $(RELEASE_LDFLAGS) $(SDL_FLAGS)
 	if ls build/*.dll >/dev/null 2>&1; then cp build/*.dll $(RELEASE_DIR)/; fi
-	cp -r scripts data $(RELEASE_DIR)/
+	cp $(BUNDLE) $(RELEASE_DIR)/
 	if command -v zip >/dev/null 2>&1; then \
 		(cd build/release && zip -qr ../$(notdir $(RELEASE_ZIP)) glinda-hack); \
 	else \

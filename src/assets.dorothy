@@ -1,0 +1,186 @@
+// スクリプトとステージの JSON を、1 つのバイナリ（game.dat）か、ばらばらのファイルから読む。
+//
+// game.dat の中身（整数はすべて 4 バイトのリトルエンディアン。文字列は長さ + バイト列）:
+//   1. Munchkin のコンパイル済みプログラム（.mckb そのもの。MunchkinBinaryIO.saveToFile の出力）
+//   2. データ部:   "GHDT" の印, 版 (1), ファイル数, (パス, 中身) x ファイル数
+//   3. 末尾 8 バイト: データ部の先頭の位置, "GHDT" の印
+// 先頭が .mckb なので、スクリプトは Munchkin の rt.loadBinary("game.dat") でそのまま読める
+// （ローダーはプログラムの終わりまでしか読まない）。JSON は末尾からデータ部を探して読む。
+//
+// 作り方: GH_PACK=<出力先> で起動すると、scripts/game.mck をコンパイルし、data/game.json と
+// そこに並んだステージを入れた game.dat を書いて終わる（make bundle / make release が使う）。
+// game.dat が無いとき（プロジェクトのフォルダで make run したとき）は scripts/ と data/ を直接読む。
+import "stdio.h";
+import "stdlib.h";
+import "string.h";
+import "json.dorothy";
+
+func bundle_magic() -> int { return 1413761095; }   // "GHDT"（リトルエンディアンで 47 48 44 54）
+func bundle_version() -> int { return 1; }
+
+class GameAssets {
+    var bundlePath: string;
+    var bundled: int;          // 1 なら game.dat から読む
+    var names: Array<string>;
+    var texts: Array<string>;
+
+    constructor(bundlePath: string) {
+        this.bundlePath = bundlePath;
+        this.bundled = 0;
+        this.names = [];
+        this.texts = [];
+    }
+
+    // game.dat があれば中のファイルを読み込む。無ければ 0（ばらばらのファイルを読む）
+    func open() -> int {
+        let mode: string = "rb";
+        let fp: long = fopen(this.bundlePath, mode);
+        if (fp == 0) { return 0; }
+        let ok: int = this.readData(fp);
+        fclose(fp);
+        if (ok != 1) {
+            let fmt: string = "%s: broken data, reading scripts/ and data/ instead\n";
+            printf(fmt, this.bundlePath);
+            this.names = [];
+            this.texts = [];
+            return 0;
+        }
+        this.bundled = 1;
+        return 1;
+    }
+
+    func readData(fp: long) -> int {
+        let bio: MunchkinBinaryIO = MunchkinBinaryIO();
+        fseek(fp, 0, 2);
+        let size: int = ftell(fp);
+        if (size < 8) { return 0; }
+        fseek(fp, size - 8, 0);
+        let start: int = bio.readInt(fp);
+        let tail: int = bio.readInt(fp);
+        if (tail != bundle_magic()) { return 0; }
+        if (start < 0) { return 0; }
+        if (start >= size - 8) { return 0; }
+        fseek(fp, start, 0);
+        if (bio.readInt(fp) != bundle_magic()) { return 0; }
+        if (bio.readInt(fp) != bundle_version()) { return 0; }
+        let count: int = bio.readInt(fp);
+        var i: int = 0;
+        while (i < count) {
+            let name: string = bio.readString(fp);
+            let text: string = bio.readString(fp);
+            this.names.push(name);
+            this.texts.push(text);
+            i = i + 1;
+        }
+        return 1;
+    }
+
+    // ファイルの中身（無ければ ""）。game.dat を開いていればその中から、それ以外はディスクから
+    func text(path: string) -> string {
+        if (this.bundled == 1) {
+            var i: int = 0;
+            while (i < this.names.length) {
+                if (this.names[i] == path) {
+                    return this.texts[i];
+                }
+                i = i + 1;
+            }
+            return "";
+        }
+        let res: string = mck_read_file_text(path);
+        return res;
+    }
+
+    func json(path: string) -> JsonValue? {
+        let t: string = this.text(path);
+        let v: JsonValue? = json_parse_text(t, path);
+        return v;
+    }
+
+    // スクリプトを読む。game.dat の先頭はコンパイル済みのプログラム
+    func loadScript(rt: MunchkinRuntime, scriptPath: string) -> int {
+        if (this.bundled == 1) {
+            return rt.loadBinary(this.bundlePath);
+        }
+        return rt.load(scriptPath);
+    }
+
+    // 読み込み元の名前（エラーの表示用）
+    func scriptSource(scriptPath: string) -> string {
+        if (this.bundled == 1) { return this.bundlePath; }
+        return scriptPath;
+    }
+}
+
+// game.dat を書く。scriptPath をコンパイルし、gamePath と、その "stages" に並んだ JSON を入れる
+func pack_bundle(outPath: string, scriptPath: string, gamePath: string) -> int {
+    let src: string = mck_read_file_text(scriptPath);
+    if (strlen(src) == 0) {
+        let fmt: string = "pack: cannot read %s\n";
+        printf(fmt, scriptPath);
+        return 0;
+    }
+    var compiler: MunchkinCompiler = MunchkinCompiler();
+    compiler.sourceName = scriptPath;
+    let img: MunchkinProgramImage = compiler.compileSource(src);
+    var w: int = 0;
+    while (w < compiler.warnings.length) {
+        let wfmt: string = "pack: %s\n";
+        printf(wfmt, compiler.warnings[w]);
+        w = w + 1;
+    }
+    let bio: MunchkinBinaryIO = MunchkinBinaryIO();
+    if (bio.saveToFile(img, outPath) != 1) {
+        let fmt2: string = "pack: cannot write %s\n";
+        printf(fmt2, outPath);
+        return 0;
+    }
+
+    // 入れるファイル: game.json と、そこに並んだステージ（どれも中身を確かめてから）
+    var paths: Array<string> = [];
+    paths.push(gamePath);
+    let gameText: string = mck_read_file_text(gamePath);
+    let root: JsonValue? = json_parse_text(gameText, gamePath);
+    if (root == null) { return 0; }
+    let stages: JsonValue? = root.get("stages");
+    if (stages != null) {
+        var s: int = 0;
+        while (s < stages.items.length) {
+            let item: JsonValue = stages.items[s];
+            paths.push(item.str);
+            s = s + 1;
+        }
+    }
+    var texts: Array<string> = [];
+    var i: int = 0;
+    while (i < paths.length) {
+        let t: string = mck_read_file_text(paths[i]);
+        let v: JsonValue? = json_parse_text(t, paths[i]);
+        if (v == null) { return 0; }
+        texts.push(t);
+        i = i + 1;
+    }
+
+    // プログラムの後ろにデータ部と末尾の 8 バイトを足す
+    let mode: string = "ab";
+    let fp: long = fopen(outPath, mode);
+    if (fp == 0) { return 0; }
+    fseek(fp, 0, 2);
+    let start: int = ftell(fp);
+    bio.writeInt(fp, bundle_magic());
+    bio.writeInt(fp, bundle_version());
+    bio.writeInt(fp, paths.length);
+    i = 0;
+    while (i < paths.length) {
+        bio.writeString(fp, paths[i]);
+        bio.writeString(fp, texts[i]);
+        i = i + 1;
+    }
+    bio.writeInt(fp, start);
+    bio.writeInt(fp, bundle_magic());
+    fclose(fp);
+
+    let fmt3: string = "pack: %s (%s + %d data files)\n";
+    printf(fmt3, outPath, scriptPath, paths.length);
+    return 1;
+}

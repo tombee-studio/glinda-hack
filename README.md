@@ -29,7 +29,11 @@ make run DOROTHY_DIR=/path/to/dorothy
 ウィンドウを閉じると終了する（ESC はメールの表示 / 非表示）。スクリプトを相対パスで読むので、プロジェクトのフォルダから起動する。
 `scripts/game.mck` や `data/*.json` を書き換えただけならビルドし直さなくてよい（起動時とステージの開始時に読み込む）。
 
-`make package` で、実行ファイルと `scripts` / `data` を `build/package` にまとめる（Windows では DLL も入る。フォルダごと渡せばダブルクリックで起動できる）。
+`make bundle` は `scripts/game.mck`（コンパイル済み）と `data/*.json` を 1 つのバイナリ `build/game.dat` にまとめる。ゲーム自身が `GH_PACK=<出力先>` で作る。
+先頭は Munchkin のコンパイル済みプログラム（`.mckb`）そのものなので `MunchkinRuntime.loadBinary` でそのまま読め、その後ろに JSON を入れたデータ部が続く（形式は `src/assets.dorothy`）。
+起動したフォルダに `game.dat` があればそれだけを読み、無ければ（プロジェクトのフォルダで `make run` したとき）`scripts/` と `data/` を直接読む。
+
+`make package` で、実行ファイルと `game.dat` を `build/package` にまとめる（Windows では DLL も入る。フォルダごと渡せばダブルクリックで起動できる）。
 
 `make release` はリリース版。最適化（`-O1`）した実行ファイルで同じものを `build/release/glinda-hack` に作り、`build/glinda-hack-<版>-<OS>.zip`（版は `git describe`）にまとめる。Windows ではシンボルを落とし、コンソールの窓を出さない。
 `-O2` は使わない。Dorothy の出力した IR を `-O2` で最適化すると、文字列定数を `free` して落ちる（`saveScreenshot` で起きる）。
@@ -231,6 +235,7 @@ data/stage4.json        ステージ 4（最後の仕事）
 scripts/game.mck        ゲームのルール（Munchkin）。scenario game = 進行とコマンド処理
 src/main.dorothy        アプリ・Munchkin ランタイム・Scene の組み立て
 src/json.dorothy        JSON パーサ（ドット区切りのパスで引ける）
+src/assets.dorothy      game.dat（スクリプトとステージを 1 つにまとめたバイナリ）の作成と読み込み
 src/stage_data.dorothy  ステージの JSON を Munchkin のインスタンスに展開し、条件を判定する
 src/mck_funcs.dorothy   スクリプトから呼ぶホスト関数（term_print / get / set / call / word ...）
 src/game_view.dorothy   スクリプトの game.* とマシンの状態、ステージの図を描画用に読む
@@ -245,7 +250,7 @@ src/crt.dorothy         ブラウン管風の後処理（SDL_RenderGeometry で�
 src/font.dorothy        矩形で描く 5x9 ビットマップフォント
 src/font_data.dorothy   フォントデータ（tools/gen_font.py が生成）
 src/strings.dorothy     文字列ユーティリティ（切り出し・trim など）
-src/consts.dorothy      画面サイズ・色・スクリプトと data/game.json のパスなどの定数
+src/consts.dorothy      画面サイズ・色・スクリプト / data/game.json / game.dat のパスなどの定数
 tools/gen_font.py       フォントデータの生成スクリプト（グリフはここで編集）
 tools/check_assoc.py    右結合に引っかかる式の検出（make check）
 tools/solution.py       ステージ 1〜4 の最短手順（自動入力用）

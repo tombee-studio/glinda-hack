@@ -1,23 +1,19 @@
 # main に入るたびに Windows 版をビルドし、全ステージを通しで遊べることを確かめてから
 # GitHub のリリース（タグ build-<番号>）を作って zip を添付する
-# main への PR でも同じビルドと通しプレイを行う（リリースは作らず、zip を成果物に残す）
 name: Release
 
 on:
   push:
-    branches: [main]
-  pull_request:
     branches: [main]
   workflow_dispatch:
 
 permissions:
   contents: write
 
-# main への push は順番に処理する（リリースの番号を飛ばさない）
-# PR は PR ごとに 1 つだけ。新しく push されたら古い実行を止める
+# 続けて push されたときは順番に処理する（リリースの番号を飛ばさない）
 concurrency:
-  group: ${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || 'release' }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: release
+  cancel-in-progress: false
 
 env:
   # Dorothy は develop-llvm の動作を確認したコミットに固定し、tools/dorothy-windows.patch を当てる
@@ -66,18 +62,10 @@ jobs:
           make lib
           g++ --std=c++17 -o dist/dorothy.exe cli/main.cpp Lib/libdorothy.a
 
-      # PR では pr<PR 番号>-<実行番号>（zip の名前にだけ使う）
       - name: Version
         id: version
         shell: bash
-        env:
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-        run: |
-          if [ -n "$PR_NUMBER" ]; then
-            echo "tag=pr${PR_NUMBER}-${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
-          else
-            echo "tag=build-${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
-          fi
+        run: echo "tag=build-${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
 
       - name: Build the release
         working-directory: glinda-hack
@@ -100,16 +88,7 @@ jobs:
           path: glinda-hack/build/screens
           if-no-files-found: ignore
 
-      # PR ではリリースを作らず、zip を成果物に残す（レビューで遊べるように）
-      - name: Upload the zip
-        if: github.event_name == 'pull_request'
-        uses: actions/upload-artifact@v5
-        with:
-          name: glinda-hack-${{ steps.version.outputs.tag }}-windows-x64
-          path: glinda-hack/build/release/glinda-hack
-
       - name: Publish the release
-        if: github.event_name != 'pull_request'
         shell: bash
         working-directory: glinda-hack
         env:

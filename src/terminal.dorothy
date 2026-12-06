@@ -4,6 +4,8 @@
 //   - クリア / ゲームオーバー後の Enter: スクリプトを読み直して最初から
 //   - Tab: 打っている語を補完する。候補が 1 つならそれで埋め、複数なら共通部分まで埋めて
 //     プロンプトの下に候補を並べる。続けて Tab を押すと候補を順に選ぶ（completion.dorothy）
+//   - ↑ / ↓: 実行したコマンドの履歴（bash と同じ。↓ で一番新しいものより先へ進むと、打ちかけの行に戻る）
+//     空の行と、直前と同じ行は履歴に入れない。履歴は最初からやり直しても残す
 import "string.h";
 import "font.dorothy";
 import "input.dorothy";
@@ -47,6 +49,11 @@ class TerminalComponent : Component {
     var compBase: string;          // 候補で置き換える語より前の部分
     var compIndex: int;            // 続けて Tab を押したときに選んでいる候補（-1 = まだ）
 
+    // コマンドの履歴
+    var history: Array<string>;    // 実行した行（古い順）
+    var histPos: int;              // 表示している履歴の位置（history.length = 履歴を見ていない）
+    var histDraft: string;         // 履歴を見始める前に打ちかけていた行
+
     constructor(font: BitmapFont, view: GameView, x: int, y: int, maxLines: int, maxInput: int) {
         this.entity = null;
         this.next = null;
@@ -67,6 +74,9 @@ class TerminalComponent : Component {
         this.compList = [];
         this.compBase = "";
         this.compIndex = 0 - 1;
+        this.history = [];
+        this.histPos = 0;
+        this.histDraft = "";
     }
 
     override func getName() -> string {
@@ -170,7 +180,45 @@ class TerminalComponent : Component {
         this.compIndex = 0 - 1;
     }
 
+    // ↑ / ↓ で履歴をたどる（move < 0 = 古い方）
+    func browseHistory(move: int) {
+        let n: int = this.history.length;
+        if (n == 0) { return 0; }
+        // 履歴を見始めるときに、打ちかけの行を取っておく
+        if (this.histPos >= n) { this.histDraft = this.input; }
+        var pos: int = this.histPos + move;
+        if (pos < 0) { pos = 0; }
+        if (pos > n) { pos = n; }
+        if (pos == this.histPos) { return 0; }
+        this.histPos = pos;
+        if (pos == n) {
+            this.setInput(this.histDraft);
+        } else {
+            this.setInput(this.history[pos]);
+        }
+    }
+
+    func remember(line: string) {
+        if (strlen(line) > 0) {
+            let n: int = this.history.length;
+            var same: int = 0;
+            if (n > 0) {
+                if (this.history[n - 1] == line) { same = 1; }
+            }
+            if (same == 0) { this.history.push(line); }
+        }
+        this.histPos = this.history.length;
+        this.histDraft = "";
+    }
+
     func editLine(st: InputState) {
+        // ↑ / ↓ で履歴の行に入れ替える（そのあとの文字や Backspace はその行を編集する）
+        let hmove: int = st.down - st.up;
+        if (hmove != 0) {
+            this.clearCompletion();
+            this.browseHistory(hmove);
+        }
+
         // Tab 以外の入力があったら候補をしまう
         var other: int = st.backspace + st.enter;
         if (strlen(st.typed) > 0) { other = other + 1; }
@@ -204,6 +252,7 @@ class TerminalComponent : Component {
     func submitLine() {
         let line: string = this.input;
         this.input = "";
+        this.remember(line);
         let prompt: string = this.view.prompt;
         this.printCommand(prompt, line);
         this.view.sendCommand(line);

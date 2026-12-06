@@ -20,7 +20,7 @@
       "id": "welcome",
       "from": "BOSS",
       "subject": "Training 1/12: welcome. type help",
-      "text": "Welcome to the crew. I'll send your orders by mail like this one.\nPress ESC to open your mail, UP/DOWN to pick an older one, and ESC again to close it. You can type while it's open.\nFirst, list the commands: help\n(already know all this? type skip)"
+      "text": "Welcome to the crew. I'll send your orders by mail like this one.\nPress ESC to open your mail, SHIFT+UP/DOWN to pick an older one, and ESC again to close it. You can type while it's open.\nFirst, list the commands: help\n(already know all this? type skip)"
     },
     {
       "id": "scan",

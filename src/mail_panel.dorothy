@@ -2,7 +2,7 @@
 //   タブは MAIL（ボスからのメール）、DEVICE（ハッキングを完了したマシンとログイン情報）、
 //   MEMO（cat で読んだファイル）。SHIFT + ← / → で切り替える
 //   左に一覧（新しいものが上）、右に選んでいるもの。背景は半透明で、後ろのネットワーク図が透けて見える
-//   - ↑ / ↓ で一覧から選ぶ。表示したメールは既読になる（スクリプトの on mail_opened(id)）
+//   - SHIFT + ↑ / ↓ で一覧から選ぶ（↑ / ↓ だけなら端末のコマンド履歴）。表示したメールは既読になる（スクリプトの on mail_opened(id)）
 //   - MAIL タブを開いたときは一番新しい未読（無ければ一番新しいメール）を選ぶ
 //   - 開いていてもコマンドは打てる。ステージが変わったら閉じる
 import "font.dorothy";
@@ -293,10 +293,10 @@ class MailPanelComponent : Component {
         let t: int = this.tab;
         let n: int = this.countOf(t);
         if (n == 0) { return 0; }
-        // ↑ = 新しい方（一覧の上）、↓ = 古い方
+        // SHIFT + ↑ = 新しい方（一覧の上）、SHIFT + ↓ = 古い方（↑ / ↓ だけなら端末の履歴）
         var sel: int = this.selOf(t);
         if (sel < 0) { sel = n - 1; }
-        sel = (sel + st.up) - st.down;
+        sel = (sel + st.selUp) - st.selDown;
         if (sel < 0) { sel = 0; }
         if (sel >= n) { sel = n - 1; }
         this.setSel(t, sel);
@@ -391,7 +391,7 @@ class MailPanelComponent : Component {
         this.drawTab(ren, x + tabW + 2, devW, "DEVICE", this.countOf(panel_tab_device()), a1, top);
         this.drawTab(ren, ((x + tabW) + devW) + 4, tabW, "MEMO", this.countOf(panel_tab_memo()), a2, top);
         // 操作の説明（タブの右）
-        this.font.drawText(ren, "SHIFT+LEFT/RIGHT  UP/DOWN  ESC", (((x + tabW) + devW) + tabW) + 14, this.y + 4, 110, 140, 200);
+        this.font.drawText(ren, "SHIFT+ARROWS  ESC", (((x + tabW) + devW) + tabW) + 14, this.y + 4, 110, 140, 200);
 
         let px: int = x + 8;
         let py0: int = top + 7;

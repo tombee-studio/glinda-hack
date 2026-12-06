@@ -12,6 +12,9 @@ SDL_FLAGS   := -lSDL2
 SDL_BIN     := $(or $(MINGW_PREFIX),/ucrt64)/bin
 EXE         := .exe
 PYTHON      ?= python
+# リリース版はシンボルを落とし、コンソールの窓を出さない（GUI サブシステム）
+RELEASE_LDFLAGS := -s -mwindows
+PLATFORM    := windows-x64
 else
 DOROTHY_DIR ?= $(HOME)/Documents/CppProjects/dorothy
 # /usr/local/bin/dorothy (10/25) は pointer 型に未対応のため、リポジトリのビルドを使う
@@ -19,6 +22,8 @@ DOROTHY     ?= $(DOROTHY_DIR)/dist/dorothy
 SDL_FLAGS   := $(shell pkg-config --cflags --libs sdl2)
 EXE         :=
 PYTHON      ?= python3
+RELEASE_LDFLAGS :=
+PLATFORM    := $(shell uname -s | tr A-Z a-z)-$(shell uname -m)
 endif
 CLANG       ?= clang
 
@@ -27,7 +32,7 @@ SRCS   := $(wildcard src/*.dorothy)
 GLINDA := lib/glinda.dorothy
 MUNCHKIN := lib/munchkin.dorothy
 
-.PHONY: all run shot check clean package
+.PHONY: all run shot check clean package release
 
 all: $(TARGET)
 
@@ -85,6 +90,26 @@ package: $(TARGET)
 	cp $(TARGET) build/package/
 	if ls build/*.dll >/dev/null 2>&1; then cp build/*.dll build/package/; fi
 	cp -r scripts data build/package/
+
+# リリース版: 最適化した実行ファイルを scripts / data（Windows では DLL も）と一緒に
+# build/release/glinda-hack にまとめ、build/glinda-hack-<版>-<OS>.zip にする（版は git describe）
+# 最適化は -O1。-O2 にすると Dorothy の出力した IR のせいか、文字列定数を free して落ちる
+# （saveScreenshot で確認した。-O1 なら全ステージを通しで遊べる）
+VERSION     := $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
+RELEASE_DIR := build/release/glinda-hack
+RELEASE_ZIP := build/glinda-hack-$(VERSION)-$(PLATFORM).zip
+release: $(TARGET)
+	rm -rf build/release $(RELEASE_ZIP)
+	mkdir -p $(RELEASE_DIR)
+	$(CLANG) -x ir build/game.ll -O1 -o $(RELEASE_DIR)/glinda-hack$(EXE) -Wno-override-module $(RELEASE_LDFLAGS) $(SDL_FLAGS)
+	if ls build/*.dll >/dev/null 2>&1; then cp build/*.dll $(RELEASE_DIR)/; fi
+	cp -r scripts data $(RELEASE_DIR)/
+	if command -v zip >/dev/null 2>&1; then \
+		(cd build/release && zip -qr ../$(notdir $(RELEASE_ZIP)) glinda-hack); \
+	else \
+		bsdtar -a -cf $(RELEASE_ZIP) -C build/release glinda-hack; \
+	fi
+	@echo "release: $(RELEASE_ZIP)"
 
 # 右結合の演算子に引っかかる式がないか調べる（何も出なければ OK）
 check:

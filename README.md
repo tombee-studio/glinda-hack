@@ -31,6 +31,9 @@ make run DOROTHY_DIR=/path/to/dorothy
 
 `make package` で、実行ファイルと `scripts` / `data` を `build/package` にまとめる（Windows では DLL も入る。フォルダごと渡せばダブルクリックで起動できる）。
 
+`make release` はリリース版。最適化（`-O1`）した実行ファイルで同じものを `build/release/glinda-hack` に作り、`build/glinda-hack-<版>-<OS>.zip`（版は `git describe`）にまとめる。Windows ではシンボルを落とし、コンソールの窓を出さない。
+`-O2` は使わない。Dorothy の出力した IR を `-O2` で最適化すると、文字列定数を `free` して落ちる（`saveScreenshot` で起きる）。
+
 ### Windows でのビルド
 
 [MSYS2](https://www.msys2.org/) の **UCRT64** シェルでビルドする。
@@ -38,7 +41,7 @@ make run DOROTHY_DIR=/path/to/dorothy
 1. MSYS2 を入れ（`winget install MSYS2.MSYS2`）、UCRT64 シェルで道具を入れる:
 
    ```sh
-   pacman -S --needed mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-clang mingw-w64-ucrt-x86_64-SDL2 mingw-w64-ucrt-x86_64-pkgconf make
+   pacman -S --needed mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-clang mingw-w64-ucrt-x86_64-SDL2 mingw-w64-ucrt-x86_64-pkgconf make git
    ```
 
 2. dorothy の `develop-llvm` ブランチ（Glinda / Munchkin 入り）を Windows 向けに直したものをビルドする:

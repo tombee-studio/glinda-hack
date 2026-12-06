@@ -50,6 +50,8 @@ make run DOROTHY_DIR=/path/to/dorothy
 4. `tools/playthrough.sh` で全ステージを通す
 5. リリース `build-<番号>` を作って zip を添付する
 
+`main` への PR でも 1〜4 を行う（リリースは作らない）。作った版は Actions の成果物 `glinda-hack-pr<PR 番号>-<実行番号>-windows-x64` に残るので、マージ前に遊んで確かめられる。PR に新しく push すると、その PR の古い実行は止まる。
+
 バイナリはリポジトリの Releases からダウンロードできる。Actions の画面から手動でも実行できる（workflow_dispatch）。各回の画面は Actions の成果物 `screenshots` に残る。
 dorothy を新しいコミットに上げるときは、ローカルでパッチが当たることと `tools/playthrough.sh` が通ることを確かめてから、ワークフローの `DOROTHY_REF` を書き換える。
 

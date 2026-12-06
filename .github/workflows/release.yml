@@ -1,0 +1,112 @@
+# main に入るたびに Windows 版をビルドし、全ステージを通しで遊べることを確かめてから
+# GitHub のリリース（タグ build-<番号>）を作って zip を添付する
+name: Release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+# 続けて push されたときは順番に処理する（リリースの番号を飛ばさない）
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  # Dorothy は develop-llvm の動作を確認したコミットに固定し、tools/dorothy-windows.patch を当てる
+  # 上げるときは、パッチが当たることと tools/playthrough.sh が通ることをローカルで確かめる
+  DOROTHY_REPO: tombee-studio/dorothy
+  DOROTHY_REF: 2d727f588988a09f0146cc3812869635327bb83c
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      # Windows のランナーの git は改行を CRLF にする。パッチは LF なのでそのまま取り出す
+      - name: Keep LF line endings
+        shell: pwsh
+        run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@v5
+        with:
+          path: glinda-hack
+
+      - uses: actions/checkout@v5
+        with:
+          repository: ${{ env.DOROTHY_REPO }}
+          ref: ${{ env.DOROTHY_REF }}
+          path: dorothy
+
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: false
+          install: make
+          pacboy: gcc:p clang:p SDL2:p pkgconf:p
+
+      - name: Apply the Windows fixes to Dorothy
+        shell: pwsh
+        working-directory: dorothy
+        run: git apply ../glinda-hack/tools/dorothy-windows.patch
+
+      - name: Build Dorothy
+        working-directory: dorothy
+        run: |
+          mkdir -p obj Lib dist
+          make lib
+          g++ --std=c++17 -o dist/dorothy.exe cli/main.cpp Lib/libdorothy.a
+
+      - name: Version
+        id: version
+        shell: bash
+        run: echo "tag=build-${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+
+      - name: Build the release
+        working-directory: glinda-hack
+        run: make release DOROTHY_DIR=../dorothy VERSION=${{ steps.version.outputs.tag }}
+
+      # MSYS2 の外（ランナーの Git Bash）で動かし、zip の中身だけで起動できることも確かめる
+      - name: Play through every stage
+        shell: bash
+        working-directory: glinda-hack
+        env:
+          SDL_VIDEODRIVER: offscreen
+          PYTHON: python
+        run: sh tools/playthrough.sh build/release/glinda-hack build/screens
+
+      - name: Upload the screenshots
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: screenshots
+          path: glinda-hack/build/screens
+          if-no-files-found: ignore
+
+      - name: Publish the release
+        shell: bash
+        working-directory: glinda-hack
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          zip="build/glinda-hack-${TAG}-windows-x64.zip"
+          short=$(git rev-parse --short HEAD)
+          {
+            echo "main の ${short}: $(git log -1 --format=%s)"
+            echo
+            echo "## 遊び方（Windows）"
+            echo
+            echo "\`glinda-hack-${TAG}-windows-x64.zip\` を展開し、\`glinda-hack/glinda-hack.exe\` をダブルクリックする。"
+            echo "\`scripts\` と \`data\` を同じフォルダから読むので、フォルダの中身は一緒に置いておく。"
+          } > build/release-notes.md
+          gh release create "$TAG" "$zip" \
+            --target "$GITHUB_SHA" \
+            --title "glinda-hack ${TAG} (${short})" \
+            --notes-file build/release-notes.md \
+            --latest

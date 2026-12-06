@@ -7,7 +7,7 @@
 //      GH_SCREENSHOT=<フレーム>  そのフレームの画面を build/screenshot.bmp に保存して終了
 //      GH_TYPE=<文字列>          キーボードの代わりに 1 文字ずつ入力する
 //                                ';' = Enter、'#' = Backspace、'~' = ESC、'^' / '_' = ↑ / ↓、
-//                                '<' / '>' = SHIFT + ← / →、'$' = Tab
+//                                '{' / '}' = SHIFT + ↑ / ↓、'<' / '>' = SHIFT + ← / →、'$' = Tab
 //  - 終了はウィンドウを閉じる（ESC はメールの表示 / 非表示）
 import "stdlib.h";
 import "string.h";
@@ -159,6 +159,14 @@ class TerminalApp: GlindaApp {
         } else if (c == 95) {
             ev[0] = sdl_keydown();
             ev[5] = key_down();
+        } else if (c == 123) {
+            ev[0] = sdl_keydown();
+            ev[5] = key_up();
+            ev[6] = 1;
+        } else if (c == 125) {
+            ev[0] = sdl_keydown();
+            ev[5] = key_down();
+            ev[6] = 1;
         } else {
             // 文字は SDL_TEXTINPUT を積まずに直接入れる。sdl2-compat（Windows の MSYS2 など）では
             // SDL2 形式の SDL_TEXTINPUT を SDL_PushEvent すると SDL3 の中で落ちる
@@ -264,11 +272,20 @@ class TerminalApp: GlindaApp {
                     if (keycode == key_tab()) {
                         this.input.tab = this.input.tab + 1;
                     }
+                    // ↑ / ↓ は端末の履歴、SHIFT + ↑ / ↓ はパネルの一覧
                     if (keycode == key_up()) {
-                        this.input.up = this.input.up + 1;
+                        if (event_has_shift(event[6]) == 1) {
+                            this.input.selUp = this.input.selUp + 1;
+                        } else {
+                            this.input.up = this.input.up + 1;
+                        }
                     }
                     if (keycode == key_down()) {
-                        this.input.down = this.input.down + 1;
+                        if (event_has_shift(event[6]) == 1) {
+                            this.input.selDown = this.input.selDown + 1;
+                        } else {
+                            this.input.down = this.input.down + 1;
+                        }
                     }
                     if (keycode == key_left()) {
                         if (event_has_shift(event[6]) == 1) {

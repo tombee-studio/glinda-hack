@@ -322,7 +322,8 @@ scenario game {
                 term_print("  skip                   skip the training");
             }
             term_print("ESC opens / closes your mail and memos (files you read).");
-            term_print("  SHIFT+LEFT/RIGHT switches the tab, UP/DOWN chooses.");
+            term_print("  SHIFT+LEFT/RIGHT switches the tab, SHIFT+UP/DOWN chooses.");
+            term_print("UP/DOWN brings back the commands you ran.");
             term_print("every scan, probe, crack and failed login raises TRACE.");
         } else if (cmd == "skip" && game.tutorial == 1) {
             term_clear();
